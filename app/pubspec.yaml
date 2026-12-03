@@ -1,0 +1,22 @@
+name: recycle_ai
+description: "Recycle AI – vyfoť odpad a zjisti, kam patří."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.6.0 <4.0.0'   # Flutter 3.27+
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2           # komunikace se serverem (API)
+  http_parser: ^4.0.2    # typ souboru (image/jpeg) při odesílání fotky
+  image_picker: ^1.1.2   # fotoaparát a galerie
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

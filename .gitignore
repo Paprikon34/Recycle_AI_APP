@@ -1,0 +1,35 @@
+# --- Obecné ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+
+# --- Tajné údaje (NIKDY na GitHub) ---
+.env
+*.key
+secrets/
+
+# --- Flutter / Dart ---
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/build/
+app/.packages
+app/pubspec.lock
+app/android/local.properties
+app/android/.gradle/
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Flutter/Generated.xcconfig
+app/ios/Flutter/flutter_export_environment.sh
+
+# --- Python server ---
+server/.venv/
+server/venv/
+__pycache__/
+*.pyc
+
+# --- AI modely (velké soubory, nedávat do gitu) ---
+server/models/*
+!server/models/.gitkeep
