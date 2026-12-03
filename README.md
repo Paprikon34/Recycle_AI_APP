@@ -20,4 +20,8 @@ Spuštění: otevři `web/index.html` v prohlížeči.
 
 ## 👥 Tým
 
-_Doplňte jména a role._
+- Elen Cieslarova
+- Max Martynek
+- Damian Dampha
+- Antonín Kučera
+- Patrik Balog
