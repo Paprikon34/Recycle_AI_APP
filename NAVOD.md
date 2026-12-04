@@ -1,26 +1,15 @@
 # Návod: jak spustit Recycle AI
 
-Máš tři možnosti. Vyber si první, která ti vyhovuje.
+Máš dvě možnosti:
 
 | Možnost | Pro koho | Co musíš umět |
 |---|---|---|
-| [**A. Otevřít odkaz**](#možnost-a-otevřít-odkaz) | kdokoliv, i na mobilu | otevřít odkaz |
-| [**B. Dvojklik na počítači**](#možnost-b-dvojklik-na-počítači) | appka běží přímo u tebe | stáhnout a rozbalit soubor |
-| [**C. Pro vývojáře**](#možnost-c-pro-vývojáře-terminál) | kdo chce měnit kód nebo appku nahrát do telefonu | pracovat s terminálem |
+| [**A. Dvojklik na počítači**](#možnost-a-dvojklik-na-počítači) | kdokoliv | stáhnout a rozbalit soubor |
+| [**B. Pro vývojáře**](#možnost-b-pro-vývojáře-terminál) | kdo chce měnit kód nebo appku nahrát do telefonu | pracovat s terminálem |
 
 ---
 
-## Možnost A: Otevřít odkaz
-
-Appka běží na internetu. Nic se neinstaluje.
-
-1. Otevři odkaz, který ti poslal tým (vypadá jako `https://…hf.space`).
-2. Pokud uvidíš stránku **„Building“** nebo **„Starting“**, počkej 1–2 minuty, appka se právě probouzí.
-3. Hotovo. Na mobilu můžeš rovnou fotit.
-
----
-
-## Možnost B: Dvojklik na počítači
+## Možnost A: Dvojklik na počítači
 
 Appka poběží přímo na tvém počítači. **Poprvé to trvá 10–20 minut** (stahuje se asi 1 GB), příště se spustí hned.
 
@@ -63,7 +52,7 @@ Appka poběží přímo na tvém počítači. **Poprvé to trvá 10–20 minut**
 
 ---
 
-## Možnost C: Pro vývojáře (terminál)
+## Možnost B: Pro vývojáře (terminál)
 
 Tahle část je pro ty, kdo chtějí měnit kód nebo spustit appku v telefonu.
 U každého kroku je napsáno, **co udělat**, **co přesně napsat** a **co máš vidět**, když se to povedlo.

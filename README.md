@@ -108,7 +108,6 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 | Dokumentace API | http://localhost:8000/docs |
 | Trénování AI | návod v [server/training/README.md](server/training/README.md) |
 | Aktualizovat přibalenou appku (`server/web/`) | `./tools/build_web.sh` |
-| Nahrát na internet (Hugging Face) | `./deploy/huggingface/deploy.sh` (návod uvnitř souboru) |
 
 ## 📁 Struktura
 
