@@ -34,37 +34,71 @@ Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 
 ## ▶️ Spuštění
 
-### 1. Server
+Potřebuješ: [Python 3.9+](https://www.python.org/downloads/) a [Flutter](https://docs.flutter.dev/get-started/install).
+Příkazy jsou pro Mac/Linux, rozdíly pro Windows jsou vždy pod nimi.
+
+### 1. Spustit server (AI + mapa)
+
+Jen poprvé – stáhne knihovny (i PyTorch, trvá to pár minut):
 
 ```bash
 cd server
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt     # stáhne i PyTorch, chvíli to trvá
+.venv/bin/pip install -r requirements.txt
+```
+
+Spuštění (pokaždé):
+
+```bash
+cd server
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-- **Vyzkoušení v prohlížeči:** http://localhost:8000 (nahraj fotku, uvidíš výsledek i mapu; kliknutím do mapy změníš polohu).
-- API dokumentace: http://localhost:8000/docs
-- Vlastní model: `MODEL_PATH=models/waste.pt .venv/bin/uvicorn …`
-- Aktualizace míst z OpenStreetMap (občas, např. jednou za měsíc): `.venv/bin/python data/import_osm.py`
-  (jiné město: parametr `--bbox`).
+> **Windows:** místo `.venv/bin/` piš `.venv\Scripts\`, např. `.venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+> Místo `python3` je `python`.
 
-### 2. Mobilní appka
+Při prvním spuštění se sám stáhne AI model `yolo11n.pt`. Server běží, dokud okno terminálu nezavřeš (zastavení: `Ctrl+C`).
 
-Potřebuješ [Flutter](https://docs.flutter.dev/get-started/install) a k tomu Xcode (iPhone) nebo Android Studio (Android).
+### 2a. Vyzkoušet appku na počítači (nejrychlejší)
+
+V **druhém** okně terminálu (server musí běžet):
 
 ```bash
-export PATH="$HOME/development/flutter/bin:$PATH"   # pokud máš Flutter v ~/development/flutter
 cd app
-./setup.sh      # jen poprvé: vygeneruje android/ a ios/, nastaví oprávnění (kamera, poloha)
+flutter build web --base-href /app/
+```
+
+Pak otevři v prohlížeči **http://localhost:8000/app/**. Je to stejná appka jako na mobilu, jen v prohlížeči
+(místo fotoaparátu se vybírá soubor). Po změně kódu stačí příkaz zopakovat a stránku obnovit.
+
+Jednodušší testovací stránka serveru (bez appky) je na http://localhost:8000.
+
+### 2b. Spustit appku na telefonu
+
+Potřebuješ navíc **Xcode** (iPhone, jen na Macu) nebo **Android Studio** (Android).
+
+```bash
+cd app
+./setup.sh        # jen poprvé: nastaví oprávnění ke kameře a poloze a stáhne balíčky
+flutter devices   # ukáže připojený telefon / emulátor
 flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 ```
 
-- Telefon a počítač se serverem musí být ve stejné Wi-Fi. IP počítače: `ipconfig getifaddr en0` (Mac).
-- Adresu serveru jde změnit i v appce (ozubené kolo vpravo nahoře).
-- Kontrola kódu a testy (nepotřebují telefon): `flutter analyze` a `flutter test`.
-- **Náhled appky na počítači** (bez telefonu): `flutter build web --base-href /app/`, pak běžící server
-  ukáže appku na http://localhost:8000/app/. Na mobilu appka běží nativně, tohle je jen náhled.
+- Telefon a počítač se serverem musí být **ve stejné Wi-Fi**.
+- IP počítače: Mac `ipconfig getifaddr en0`, Windows `ipconfig` (řádek „IPv4 Address“).
+- Adresu serveru jde změnit i přímo v appce: **Nastavení → Adresa serveru**.
+- Android emulátor: `http://10.0.2.2:8000`, iOS simulátor: `http://localhost:8000`.
+- **Windows:** `setup.sh` nejde spustit; místo něj stačí `flutter pub get` (oprávnění pro Android už jsou v gitu).
+
+### Další příkazy
+
+| Co | Příkaz |
+|---|---|
+| Kontrola kódu a testy appky (bez telefonu) | `cd app && flutter analyze && flutter test` |
+| Server s vlastním natrénovaným modelem | `MODEL_PATH=models/waste.pt .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000` |
+| Aktualizace míst z OpenStreetMap (občas) | `cd server && .venv/bin/python data/import_osm.py` |
+| Dokumentace API | http://localhost:8000/docs |
+| Trénování AI | návod v [server/training/README.md](server/training/README.md) |
 
 ## 📁 Struktura
 
