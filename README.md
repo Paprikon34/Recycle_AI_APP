@@ -26,9 +26,11 @@ Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 
 - ✅ Celá cesta foto → server → YOLO → kategorie → nejbližší místa na mapě.
 - ✅ Data o místech pro **Ostravu**: 1 703 kontejnerů, 27 sběrných dvorů, 88 lékáren (OpenStreetMap).
-- ⚠️ **AI zatím rozpoznává špatně.** Běží obecný model `yolo11n.pt`, který se nikdy neučil na odpadu
-  (pozná jen lahev, hrnek, telefon, ovoce…). **Další krok: natrénovat vlastní model**, návod je
-  v [server/training/README.md](server/training/README.md).
+- ✅ Vlastní model YOLO11n-cls je v `server/models/waste.pt` a server ho použije automaticky.
+  Na validační části datasetu dosáhl top-1 přesnosti 92,1 % a top-5 99,84 %.
+- ⚠️ Model rozpoznává jen šest širokých tříd: karton, sklo, kovy, papír, plast a směsný odpad.
+  Zatím nerozlišuje baterie, léky ani další specifické druhy. Trénovací postup a zdroj datasetu
+  jsou v [server/training/README.md](server/training/README.md).
 - ⚠️ Ověřit pravidla třídění s OZO Ostrava (např. kam patří nápojové kartony a kovy), viz
   `server/app/waste_guide.py`.
 
@@ -63,7 +65,8 @@ cd server
 > **Windows:** místo `.venv/bin/` piš `.venv\Scripts\`, např. `.venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 > Místo `python3` je `python`.
 
-Při prvním spuštění se sám stáhne AI model `yolo11n.pt`. Server běží, dokud okno terminálu nezavřeš (zastavení: `Ctrl+C`).
+Pokud chybí `server/models/waste.pt`, při prvním spuštění se stáhne výchozí model `yolo11n.pt`.
+Server běží, dokud okno terminálu nezavřeš (zastavení: `Ctrl+C`).
 
 ### 2a. Vyzkoušet appku na počítači (nejrychlejší)
 

@@ -5,11 +5,10 @@ Zbytek serveru volá jen WasteModel.predict(bytes) -> List[Detection].
 Model se dá vyměnit (jiná velikost YOLO, vlastní dotrénovaný) bez změny appky i API.
 
 Jaký model se použije (proměnná prostředí MODEL_PATH, viz .env.example):
-  - nic nenastaveno  -> yolo11n.pt (předtrénovaný na COCO, stáhne se sám při 1. spuštění).
-                        Pozná jen pár „odpadových“ věcí (lahev, hrnek, telefon…), převod
-                        COCO tříd na naše labely je v COCO_TO_WASTE. Stačí na vyzkoušení.
+  - nic nenastaveno  -> models/waste.pt, pokud je v repozitáři; jinak yolo11n.pt
+                        (předtrénovaný na COCO, stáhne se sám při 1. spuštění).
   - models/waste.pt  -> náš vlastní model dotrénovaný na odpad. Názvy jeho tříd musí
-                        odpovídat klíčům ve waste_guide.py (např. "battery", "receipt").
+                        odpovídat klíčům ve waste_guide.py (např. "plastic", "glass").
 
 Funguje s detekčním modelem (yolo11n.pt, vrací rámečky) i klasifikačním
 (yolo11n-cls.pt, vrací jen třídu pro celou fotku).
@@ -18,6 +17,7 @@ Funguje s detekčním modelem (yolo11n.pt, vrací rámečky) i klasifikačním
 import io
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageOps
@@ -45,6 +45,7 @@ COCO_TO_WASTE: Dict[str, str] = {
 }
 
 DEFAULT_MODEL = "yolo11n.pt"
+TRAINED_MODEL = Path(__file__).resolve().parents[1] / "models" / "waste.pt"
 
 
 @dataclass
@@ -60,7 +61,8 @@ class WasteModel:
     def __init__(self, model_path: Optional[str] = None, conf: float = 0.25) -> None:
         from ultralytics import YOLO  # import až tady, ať jde zbytek serveru načíst i bez torch
 
-        self.path = model_path or os.getenv("MODEL_PATH") or DEFAULT_MODEL
+        default_path = str(TRAINED_MODEL) if TRAINED_MODEL.is_file() else DEFAULT_MODEL
+        self.path = model_path or os.getenv("MODEL_PATH") or default_path
         self.conf = conf
         self.yolo = YOLO(self.path)
         self.task = self.yolo.task  # "detect" | "classify" | ...

@@ -30,7 +30,7 @@ server/venv/
 __pycache__/
 *.pyc
 
-# --- AI modely (velké soubory, nedávat do gitu) ---
+# --- AI modely (velké soubory, výjimka pro sdílený klasifikátor dole) ---
 server/models/*
 !server/models/.gitkeep
 
@@ -41,3 +41,6 @@ server/models/*
 server/training/fotky/
 server/training/dataset/
 server/training/runs/
+
+# Sdílený klasifikátor týmu
+!server/models/waste.pt

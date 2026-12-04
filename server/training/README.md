@@ -1,7 +1,13 @@
 # Trénování AI modelu na odpad
 
-Teď běží obecný model `yolo11n.pt`. Ten se učil na běžných věcech (auta, lidi, zvířata…),
-ne na odpadu. Proto baterii, účtenku ani tetrapak nepozná. Musíme ho doučit na fotkách odpadu.
+Repozitář obsahuje vlastní model `server/models/waste.pt`, který server použije automaticky.
+Je dotrénovaný z YOLO11n-cls na šesti širokých třídách: cardboard, glass, metal, paper,
+plastic a trash. Na validační části dosáhl top-1 přesnosti 92,1 % a top-5 99,84 %.
+
+Model byl natrénován na [Waste Classification Harmonized Dataset](https://huggingface.co/datasets/TrashBusters/combined),
+který je uveden pod licencí MIT. Dataset obsahuje 29 849 obrázků; jeho třídy nezahrnují
+baterie, léky ani další specifické kategorie. Výsledek proto není ověřením místních pravidel
+třídění ani zárukou přesnosti na skutečných fotkách z mobilu.
 
 ## Jaký typ modelu
 
@@ -76,7 +82,7 @@ vypíše počty a upozorní na druhy s málo fotkami nebo na složky, které nez
 ## 4. Spustit server s novým modelem
 
 ```bash
-MODEL_PATH=models/waste.pt .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 Appku ani API není potřeba měnit. Nejlepší test je vyfotit věci, které v datasetu nebyly.
