@@ -1,13 +1,75 @@
-# Návod: jak spustit Recycle AI krok za krokem
+# Návod: jak spustit Recycle AI
 
-Tenhle návod je pro úplné začátečníky. Nemusíš nic umět, stačí postupovat přesně podle kroků.
-U každého kroku je napsáno, **co udělat**, **co přesně napsat** a **co máš vidět**, když se to povedlo.
+Máš tři možnosti. Vyber si první, která ti vyhovuje.
 
-Návod je pro **Mac** i **Windows**. Kde se postup liší, jsou to dvě samostatné části, vyber si tu svoji.
+| Možnost | Pro koho | Co musíš umět |
+|---|---|---|
+| [**A. Otevřít odkaz**](#možnost-a-otevřít-odkaz) | kdokoliv, i na mobilu | otevřít odkaz |
+| [**B. Dvojklik na počítači**](#možnost-b-dvojklik-na-počítači) | appka běží přímo u tebe | stáhnout a rozbalit soubor |
+| [**C. Pro vývojáře**](#možnost-c-pro-vývojáře-terminál) | kdo chce měnit kód nebo appku nahrát do telefonu | pracovat s terminálem |
 
 ---
 
-## Obsah
+## Možnost A: Otevřít odkaz
+
+Appka běží na internetu. Nic se neinstaluje.
+
+1. Otevři odkaz, který ti poslal tým (vypadá jako `https://…hf.space`).
+2. Pokud uvidíš stránku **„Building“** nebo **„Starting“**, počkej 1–2 minuty, appka se právě probouzí.
+3. Hotovo. Na mobilu můžeš rovnou fotit.
+
+---
+
+## Možnost B: Dvojklik na počítači
+
+Appka poběží přímo na tvém počítači. **Poprvé to trvá 10–20 minut** (stahuje se asi 1 GB), příště se spustí hned.
+
+### 1. Stáhni appku
+
+1. Otevři https://github.com/Paprikon34/Recycle_AI_APP
+2. Klikni na zelené tlačítko **„<> Code“** (vpravo nahoře nad seznamem souborů).
+3. Klikni na **„Download ZIP“**. Stáhne se soubor `Recycle_AI_APP-main.zip`.
+4. Otevři složku **Stažené soubory** (Downloads) a soubor rozbal:
+   - **Mac:** dvakrát klikni na soubor `.zip`. Vedle se objeví složka `Recycle_AI_APP-main`.
+   - **Windows:** klikni na soubor pravým tlačítkem → **Extrahovat vše…** → **Extrahovat**.
+
+### 2. Spusť appku
+
+**Mac:**
+1. Otevři složku `Recycle_AI_APP-main`.
+2. Klikni **pravým tlačítkem** (nebo se zmáčknutou klávesou Control) na **„Spustit na Macu“** a vyber **Otevřít**.
+3. Mac se zeptá, jestli to opravdu chceš otevřít (soubor je stažený z internetu). Klikni **Otevřít**.
+   - Pokud tam tlačítko **Otevřít** není: otevři **Nastavení systému → Soukromí a zabezpečení**, sjeď dolů
+     a u hlášky o „Spustit na Macu“ klikni **Přesto otevřít**.
+4. Otevře se okno s textem. **Poprvé:** pokud Mac nabídne instalaci „vývojářských nástrojů“, klikni
+   **Instalovat**, počkej na konec a soubor spusť znovu (krok 2).
+5. Počkej. Poprvé se instaluje 10–20 minut. Pak se **sama otevře appka v prohlížeči**.
+
+**Windows:**
+1. Otevři rozbalenou složku `Recycle_AI_APP-main` (uvnitř může být ještě jedna se stejným jménem, otevři i tu).
+2. Dvakrát klikni na **„Spustit na Windows“**.
+3. Pokud Windows ukáže modré okno **„Systém Windows ochránil váš počítač“**: klikni na **Další informace**
+   a pak **Přesto spustit**.
+4. Pokud na počítači chybí Python, soubor ho zkusí nainstalovat sám. Když se zeptá na povolení, klikni **Ano**.
+   Po instalaci okno zavři a **spusť soubor znovu**.
+5. Pokud se objeví okno **Brány firewall**, klikni **Povolit přístup**.
+6. Počkej. Poprvé se instaluje 10–20 minut. Pak se **sama otevře appka v prohlížeči**.
+
+### 3. Používání
+
+- **Černé (nebo bílé) okno s textem nech otevřené**, dokud appku používáš. Zavřením okna se appka vypne.
+- Příště stačí znovu dvojklik na „Spustit na …“. Appka naběhne za pár vteřin.
+- Kdyby se prohlížeč neotevřel sám, otevři **http://localhost:8000**.
+
+---
+
+## Možnost C: Pro vývojáře (terminál)
+
+Tahle část je pro ty, kdo chtějí měnit kód nebo spustit appku v telefonu.
+U každého kroku je napsáno, **co udělat**, **co přesně napsat** a **co máš vidět**, když se to povedlo.
+Kde se postup pro **Mac** a **Windows** liší, jsou to dvě samostatné části.
+
+### Obsah
 
 - [Co tě čeká](#co-tě-čeká)
 - [Krok 1: Otevři terminál](#krok-1-otevři-terminál)
@@ -23,7 +85,7 @@ Návod je pro **Mac** i **Windows**. Kde se postup liší, jsou to dvě samostat
 
 ---
 
-## Co tě čeká
+### Co tě čeká
 
 | | |
 |---|---|
@@ -38,16 +100,16 @@ Appka má dvě části a obě musí běžet:
 
 ---
 
-## Krok 1: Otevři terminál
+### Krok 1: Otevři terminál
 
 Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu se dělá v něm.
 
-### Mac
+#### Mac
 1. Zmáčkni **Cmd + mezerník** (otevře se hledání Spotlight).
 2. Napiš `Terminál` (nebo `Terminal`) a zmáčkni **Enter**.
 3. Otevře se okno s textem končícím znakem `%`. Sem budeš psát příkazy.
 
-### Windows
+#### Windows
 1. Klikni na **Start** (logo Windows vlevo dole).
 2. Napiš `PowerShell` a klikni na **Windows PowerShell**.
 3. Otevře se modré nebo černé okno s textem končícím `>`. Sem budeš psát příkazy.
@@ -58,11 +120,11 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
 
 ---
 
-## Krok 2: Nainstaluj Git a Python
+### Krok 2: Nainstaluj Git a Python
 
 **Git** stáhne projekt z GitHubu. **Python** spouští server s AI.
 
-### Mac
+#### Mac
 
 1. Do terminálu napiš:
    ```
@@ -78,7 +140,7 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
    ```
    **Máš vidět** něco jako `git version 2.39.5` a `Python 3.9.6` (čísla se můžou lišit).
 
-### Windows
+#### Windows
 
 **Git:**
 1. Otevři https://git-scm.com/download/win a stáhni **64-bit Git for Windows Setup**.
@@ -103,11 +165,11 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
 
 ---
 
-## Krok 3: Nainstaluj Flutter
+### Krok 3: Nainstaluj Flutter
 
 **Flutter** je nástroj, ve kterém je napsaná appka.
 
-### Mac
+#### Mac
 
 1. Stáhni Flutter (trvá pár minut):
    ```
@@ -124,7 +186,7 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
    ```
    **Máš vidět** něco jako `Flutter 3.50.1 • channel stable`.
 
-### Windows
+#### Windows
 
 1. Stáhni Flutter (trvá pár minut):
    ```
@@ -145,7 +207,7 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
 
 ---
 
-## Krok 4: Stáhni projekt
+### Krok 4: Stáhni projekt
 
 1. Přejdi do složky Dokumenty.
 
@@ -165,11 +227,11 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
 
 ---
 
-## Krok 5: Připrav server (jen poprvé)
+### Krok 5: Připrav server (jen poprvé)
 
 Tady se stáhnou knihovny pro AI. **Trvá to 5–15 minut** a stahuje se asi 1 GB, tak buď trpělivý.
 
-### Mac
+#### Mac
 
 1. Přejdi do složky serveru:
    ```
@@ -187,7 +249,7 @@ Tady se stáhnou knihovny pro AI. **Trvá to 5–15 minut** a stahuje se asi 1 G
    Bude běžet hodně textu. **Máš vidět** na konci řádek začínající `Successfully installed …`.
    Žlutá upozornění (`WARNING`) nevadí.
 
-### Windows
+#### Windows
 
 1. Přejdi do složky serveru:
    ```
@@ -206,15 +268,15 @@ Tady se stáhnou knihovny pro AI. **Trvá to 5–15 minut** a stahuje se asi 1 G
 
 ---
 
-## Krok 6: Spusť server
+### Krok 6: Spusť server
 
-### Mac
+#### Mac
 ```
 cd ~/Documents/Recycle_AI_APP/server
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### Windows
+#### Windows
 ```
 cd $HOME\Documents\Recycle_AI_APP\server
 .venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -235,19 +297,19 @@ Vypnutí serveru: klikni do okna a zmáčkni **Ctrl+C**.
 
 ---
 
-## Krok 7: Spusť appku v prohlížeči
+### Krok 7: Spusť appku v prohlížeči
 
 Server z kroku 6 musí pořád běžet. Proto si otevři **nové, druhé okno terminálu**:
 - **Mac:** v terminálu zmáčkni **Cmd+N**.
 - **Windows:** otevři PowerShell znovu přes Start (stejně jako v kroku 1).
 
-### Mac
+#### Mac
 ```
 cd ~/Documents/Recycle_AI_APP/app
 flutter build web --base-href /app/
 ```
 
-### Windows
+#### Windows
 ```
 cd $HOME\Documents\Recycle_AI_APP\app
 flutter build web --base-href /app/
@@ -257,7 +319,7 @@ Sestavení trvá 1–3 minuty. **Máš vidět** na konci `✓ Built build/web`.
 
 **Otevři appku:** v prohlížeči (Chrome, Safari, Edge…) otevři **http://localhost:8000/app/**
 
-### Jak appku vyzkoušet
+#### Jak appku vyzkoušet
 1. Dole je menu: **Třídit**, **Mapa**, **SWAP**, **Nastavení**.
 2. V **Třídit** klikni na **Vyfotit** a vyber fotku z počítače (v prohlížeči se místo fotoaparátu vybírá soubor).
 3. Ukáže se, co na fotce je, do jakého kontejneru to patří a mapa s nejbližšími místy.
@@ -272,11 +334,11 @@ Sestavení trvá 1–3 minuty. **Máš vidět** na konci `✓ Built build/web`.
 
 ---
 
-## Krok 8 (volitelné): Appka v telefonu
+### Krok 8 (volitelné): Appka v telefonu
 
 Tohle je složitější a potřebuješ k tomu kabel k telefonu. Pro vyzkoušení appky stačí krok 7.
 
-### Nejdřív zjisti IP adresu počítače
+#### Nejdřív zjisti IP adresu počítače
 
 Telefon se k serveru připojuje přes Wi-Fi, takže potřebuje adresu počítače.
 
@@ -286,7 +348,7 @@ Telefon se k serveru připojuje přes Wi-Fi, takže potřebuje adresu počítač
 ⚠️ **Telefon i počítač musí být ve stejné Wi-Fi.** Školní Wi-Fi (např. eduroam) často zakazuje
 spojení mezi zařízeními. Pak zapni na telefonu **hotspot** a připoj k němu počítač.
 
-### Android (jde na Macu i Windows)
+#### Android (jde na Macu i Windows)
 
 **1. Nainstaluj Android Studio**
 1. Stáhni z https://developer.android.com/studio a nainstaluj (výchozí nastavení).
@@ -318,7 +380,7 @@ spojení mezi zařízeními. Pak zapni na telefonu **hotspot** a připoj k němu
    ```
    Poprvé to trvá **5–10 minut** (stahuje se spousta věcí). Pak se appka sama otevře v telefonu.
 
-### iPhone (jen na Macu)
+#### iPhone (jen na Macu)
 
 **1. Nainstaluj Xcode**
 1. Otevři **App Store**, najdi **Xcode** a nainstaluj ho (je velký, trvá to dlouho).
@@ -353,14 +415,14 @@ flutter run --dart-define=API_URL=http://192.168.1.50:8000
   klepni na svůj Apple ID a **Důvěřovat**. Pak příkaz spusť znovu.
 - S bezplatným Apple ID appka v telefonu funguje **7 dní**, pak ji stačí nahrát znovu stejným příkazem.
 
-### V telefonu
+#### V telefonu
 - Appka se při focení zeptá na **fotoaparát** a při hledání míst na **polohu**. Povol obojí.
 - Pokud v **Nastavení** appky vidíš **Nedostupný**: zkontroluj, že server běží (krok 6),
   telefon je ve stejné Wi-Fi a adresa v **Nastavení → Adresa serveru** je správná (např. `http://192.168.1.50:8000`).
 
 ---
 
-## Příště: rychlé spuštění
+### Příště: rychlé spuštění
 
 Kroky 1–5 se dělají jen jednou. Příště stačí:
 
@@ -378,7 +440,7 @@ git pull
 
 ---
 
-## Když něco nefunguje
+### Když něco nefunguje
 
 | Co vidíš | Co s tím |
 |---|---|

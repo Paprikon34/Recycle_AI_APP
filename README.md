@@ -34,9 +34,11 @@ Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 
 ## ▶️ Spuštění
 
-> 👉 **Poprvé? Postupuj podle [podrobného návodu krok za krokem (NAVOD.md)](NAVOD.md).**
-> Je tam všechno od instalace až po spuštění v telefonu, pro Mac i Windows, i co dělat, když něco nefunguje.
-> Níže je jen stručná verze pro ty, kdo už mají vše nainstalované.
+> 👉 **Nejjednodušší:** stáhni projekt (zelené tlačítko **Code → Download ZIP**), rozbal ho
+> a dvakrát klikni na **„Spustit na Macu“** nebo **„Spustit na Windows“**. Vše se nainstaluje samo
+> a appka se otevře v prohlížeči. Podrobně, i s obrázkovými kroky, v **[NAVOD.md](NAVOD.md)**.
+>
+> Níže je stručná verze pro vývojáře.
 
 Potřebuješ: Git, [Python 3.9+](https://www.python.org/downloads/) a [Flutter](https://docs.flutter.dev/get-started/install).
 Příkazy jsou pro Mac/Linux, rozdíly pro Windows jsou vždy pod nimi.
@@ -75,7 +77,9 @@ flutter build web --base-href /app/
 Pak otevři v prohlížeči **http://localhost:8000/app/**. Je to stejná appka jako na mobilu, jen v prohlížeči
 (místo fotoaparátu se vybírá soubor). Po změně kódu stačí příkaz zopakovat a stránku obnovit.
 
-Jednodušší testovací stránka serveru (bez appky) je na http://localhost:8000.
+Hotová verze appky je přibalená v `server/web/`, takže **http://localhost:8000** funguje i bez Flutteru.
+Krok 2a je potřeba jen po změně kódu appky. Aby změnu viděli i ostatní, spusť `./tools/build_web.sh`
+(aktualizuje `server/web/`) a commitni ji. Jednodušší testovací stránka serveru je na http://localhost:8000/test.
 
 ### 2b. Spustit appku na telefonu
 
@@ -103,6 +107,8 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 | Aktualizace míst z OpenStreetMap (občas) | `cd server && .venv/bin/python data/import_osm.py` |
 | Dokumentace API | http://localhost:8000/docs |
 | Trénování AI | návod v [server/training/README.md](server/training/README.md) |
+| Aktualizovat přibalenou appku (`server/web/`) | `./tools/build_web.sh` |
+| Nahrát na internet (Hugging Face) | `./deploy/huggingface/deploy.sh` (návod uvnitř souboru) |
 
 ## 📁 Struktura
 

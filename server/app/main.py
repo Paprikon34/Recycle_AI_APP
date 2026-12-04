@@ -10,9 +10,10 @@ Endpointy (verze v1):
   GET  /api/v1/categories             – druhy odpadu (pro filtr na mapě)
   GET  /api/v1/places?category=plast&lat=49.83&lon=18.28&limit=5
                                       -> nejbližší místa pro danou kategorii
-  GET  /                              – testovací stránka pro prohlížeč (jen pro vývoj)
-  GET  /app/                          – náhled Flutter appky v prohlížeči, pokud je sestavená:
-                                        cd app && flutter build web --base-href /app/
+  GET  /                              – přesměruje na appku (/app/)
+  GET  /app/                          – appka v prohlížeči (hotová verze v server/web/,
+                                        po `flutter build web` se použije čerstvá z app/build/web/)
+  GET  /test                          – jednoduchá testovací stránka (jen pro vývoj)
 
 Spuštění (ze složky server/):
   .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -24,7 +25,7 @@ from typing import List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -41,11 +42,15 @@ model = WasteModel()  # načte se jednou při startu serveru
 places = Places()
 
 # Náhled appky v prohlížeči (jen pro vývoj na počítači; na mobilu běží appka nativně)
-WEB_PREVIEW = Path(__file__).resolve().parents[2] / "app" / "build" / "web"
+# Appka v prohlížeči. Čerstvě sestavená (vývojář: flutter build web) má přednost,
+# jinak hotová verze přibalená v server/web/ (kvůli ní nikdo nepotřebuje Flutter).
+WEB_FRESH = Path(__file__).resolve().parents[2] / "app" / "build" / "web"
+WEB_BUNDLED = Path(__file__).resolve().parents[1] / "web"
+WEB_PREVIEW = WEB_FRESH if WEB_FRESH.is_dir() else WEB_BUNDLED
 
 
 class _AppPreview(StaticFiles):
-    """Servíruje sestavenou appku. Když ještě sestavená není, řekne, co spustit
+    """Servíruje appku. Když chybí, řekne, co spustit
     (appku jde sestavit i za běhu serveru, pak stačí obnovit stránku)."""
 
     async def __call__(self, scope, receive, send):
@@ -112,6 +117,11 @@ def _category(key: str) -> CategoryOut:
 
 
 @app.get("/", include_in_schema=False)
+def home():
+    return RedirectResponse("/app/")
+
+
+@app.get("/test", include_in_schema=False)
 def test_page():
     """Testovací stránka pro vývoj: nahraj fotku v prohlížeči a uvidíš odpověď i mapu."""
     return FileResponse(Path(__file__).parent / "static" / "test.html")

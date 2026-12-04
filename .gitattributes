@@ -1,0 +1,4 @@
+# Spouštěcí soubory musí mít správné konce řádků, jinak nefungují
+*.bat     text eol=crlf
+*.command text eol=lf
+*.sh      text eol=lf
