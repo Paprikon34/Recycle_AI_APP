@@ -34,7 +34,11 @@ Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 
 ## ▶️ Spuštění
 
-Potřebuješ: [Python 3.9+](https://www.python.org/downloads/) a [Flutter](https://docs.flutter.dev/get-started/install).
+> 👉 **Poprvé? Postupuj podle [podrobného návodu krok za krokem (NAVOD.md)](NAVOD.md).**
+> Je tam všechno od instalace až po spuštění v telefonu, pro Mac i Windows, i co dělat, když něco nefunguje.
+> Níže je jen stručná verze pro ty, kdo už mají vše nainstalované.
+
+Potřebuješ: Git, [Python 3.9+](https://www.python.org/downloads/) a [Flutter](https://docs.flutter.dev/get-started/install).
 Příkazy jsou pro Mac/Linux, rozdíly pro Windows jsou vždy pod nimi.
 
 ### 1. Spustit server (AI + mapa)

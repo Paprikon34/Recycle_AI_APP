@@ -24,7 +24,7 @@ from typing import List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -42,8 +42,24 @@ places = Places()
 
 # Náhled appky v prohlížeči (jen pro vývoj na počítači; na mobilu běží appka nativně)
 WEB_PREVIEW = Path(__file__).resolve().parents[2] / "app" / "build" / "web"
-if WEB_PREVIEW.is_dir():
-    app.mount("/app", StaticFiles(directory=WEB_PREVIEW, html=True), name="app-preview")
+
+
+class _AppPreview(StaticFiles):
+    """Servíruje sestavenou appku. Když ještě sestavená není, řekne, co spustit
+    (appku jde sestavit i za běhu serveru, pak stačí obnovit stránku)."""
+
+    async def __call__(self, scope, receive, send):
+        if not WEB_PREVIEW.is_dir():
+            msg = ("<h1>Appka ještě není sestavená</h1><p>V novém okně terminálu spusť ve složce "
+                   "projektu:</p><pre>cd app\nflutter build web --base-href /app/</pre>"
+                   "<p>Až se objeví <b>✓ Built build/web</b>, obnov tuhle stránku.</p>")
+            await HTMLResponse(msg, status_code=404)(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.mount("/app", _AppPreview(directory=WEB_PREVIEW, html=True, check_dir=False),
+          name="app-preview")
 
 
 class CategoryOut(BaseModel):
