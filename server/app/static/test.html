@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recycle AI – test serveru</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; background: #111; color: #eee; max-width: 680px; margin: 0 auto; padding: 24px; }
+  h1 { margin: 0 0 4px; } .muted { color: #999; font-size: 14px; }
+  label.btn { display: block; text-align: center; background: #2e7d32; color: #fff; padding: 16px; border-radius: 12px; font-weight: 600; cursor: pointer; margin: 24px 0; }
+  input[type=file] { display: none; }
+  canvas { width: 100%; border-radius: 12px; display: none; }
+  .name { font-size: 28px; font-weight: 700; margin-top: 16px; }
+  .bin { border: 2px solid #555; border-radius: 12px; padding: 12px 16px; margin-top: 12px; font-size: 18px; font-weight: 600; }
+  .err { color: #ff8a80; margin-top: 16px; }
+  #map { height: 360px; border-radius: 12px; margin-top: 16px; display: none; }
+  .place { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #333; }
+  .place a { color: #81c784; white-space: nowrap; margin-left: 12px; }
+</style>
+</head>
+<body>
+  <h1>♻️ Recycle AI</h1>
+  <div class="muted">Testovací stránka serveru (jen pro vývoj, appka je v app/). <span id="model"></span></div>
+
+  <label class="btn">📷 Vybrat / vyfotit odpad
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+  </label>
+
+  <canvas id="canvas"></canvas>
+  <div id="out"></div>
+  <div id="map"></div>
+  <div id="places"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KIND = { container: 'Kontejner', centre: 'Sběrný dvůr', pharmacy: 'Lékárna' };
+const OSTRAVA = [49.8356, 18.2923];  // náhradní poloha, když prohlížeč polohu nedá
+
+let me = null, category = null, map = null, layer = null, meMarker = null;
+
+fetch('/api/v1/health').then(r => r.json()).then(h => $('model').textContent = 'Model: ' + h.model);
+
+function locate() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve([p.coords.latitude, p.coords.longitude]),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 8000 });
+  });
+}
+
+$('file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('out').innerHTML = '<p>AI přemýšlí…</p>';
+  $('places').innerHTML = '';
+
+  const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const fd = new FormData();
+  fd.append('image', file);
+  const locating = me ? Promise.resolve(me) : locate();
+
+  let data;
+  try {
+    const res = await fetch('/api/v1/recognize', { method: 'POST', body: fd });
+    data = await res.json();
+    if (!res.ok) throw new Error(data.detail || ('Chyba serveru ' + res.status));
+  } catch (err) {
+    draw(img, []);
+    $('out').innerHTML = '<p class="err">' + esc(err.message) + '</p>';
+    $('map').style.display = 'none';
+    return;
+  }
+
+  draw(img, data.detections, data.category.color);
+  const cat = data.category;
+  $('out').innerHTML = `
+    <div class="name">${esc(data.name)}</div>
+    <div class="muted">Jistota AI: ${Math.round(data.confidence * 100)} %</div>
+    <div class="bin" style="border-color:${esc(cat.color)}">${esc(cat.bin)}</div>`;
+
+  category = cat.has_places ? cat.key : null;
+  if (!category) { $('map').style.display = 'none'; return; }
+
+  const found = await locating;
+  if (!me) me = found || OSTRAVA;
+  if (!found && !meMarker) $('places').innerHTML = '<p class="muted">Polohu nemám, beru centrum Ostravy. Kliknutím do mapy si polohu změníš.</p>';
+  showPlaces();
+});
+
+async function showPlaces() {
+  $('map').style.display = 'block';
+  if (!map) {
+    map = L.map('map');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    map.on('click', (ev) => { me = [ev.latlng.lat, ev.latlng.lng]; showPlaces(); });
+  }
+  const q = new URLSearchParams({ category, lat: me[0], lon: me[1], limit: 5 });
+  const res = await fetch('/api/v1/places?' + q);
+  const data = await res.json();
+  if (!res.ok) { $('places').innerHTML = '<p class="err">' + esc(data.detail) + '</p>'; return; }
+
+  layer.clearLayers();
+  meMarker = L.circleMarker(me, { radius: 8, color: '#fff', fillColor: '#2196f3', fillOpacity: 1 })
+    .bindTooltip('Tady jsi').addTo(layer);
+  const pts = [me];
+  data.places.forEach((p, i) => {
+    L.marker([p.lat, p.lon]).bindPopup(`<b>${esc(p.name || KIND[p.kind])}</b><br>${esc(p.address)}<br>${dist(p.distance_m)}`).addTo(layer);
+    pts.push([p.lat, p.lon]);
+  });
+  map.fitBounds(pts.slice(0, 3), { padding: [30, 30], maxZoom: 17 });
+
+  if (!data.places.length) { $('places').innerHTML = '<p class="muted">V okolí jsme žádné místo nenašli.</p>'; return; }
+  const far = data.places[0].distance_m > 30000 ? '<p class="muted">Data máme zatím jen pro Ostravu – klikni do mapy v Ostravě.</p>' : '';
+  $('places').innerHTML = far + data.places.map((p) => `
+    <div class="place">
+      <div><b>${esc(KIND[p.kind])}${p.name ? ' – ' + esc(p.name) : ''}</b><br>
+        <span class="muted">${dist(p.distance_m)}${p.address ? ' · ' + esc(p.address) : ''}${p.opening_hours ? ' · ' + esc(p.opening_hours) : ''}</span></div>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${p.lat},${p.lon}">Navigovat ›</a>
+    </div>`).join('') + `<p class="muted">Data: ${esc(data.source)}</p>`;
+}
+
+// černý text na světlém podkladu (žlutá, bílá), bílý na tmavém
+function textOn(hex) {
+  const n = parseInt(hex.slice(1, 7), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#000' : '#fff';
+}
+
+function dist(m) { return m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km'; }
+
+function draw(img, dets, topColor) {
+  const c = $('canvas'), ctx = c.getContext('2d');
+  c.width = img.width; c.height = img.height; c.style.display = 'block';
+  ctx.drawImage(img, 0, 0);
+  const lw = Math.max(2, img.width / 200), fs = Math.max(14, img.width / 35);
+  dets.slice().reverse().forEach((d, i) => {
+    if (!d.box) return;
+    const top = i === dets.length - 1, color = top ? topColor : '#ffffffb0';
+    const [x1, y1, x2, y2] = [d.box[0] * c.width, d.box[1] * c.height, d.box[2] * c.width, d.box[3] * c.height];
+    ctx.strokeStyle = color; ctx.lineWidth = top ? lw * 1.6 : lw;
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const text = ` ${d.name} ${Math.round(d.confidence * 100)} % `;
+    ctx.font = `600 ${fs}px system-ui`;
+    const ty = y1 - fs * 1.3 >= 0 ? y1 - fs * 1.3 : y1;
+    ctx.fillStyle = color; ctx.fillRect(x1, ty, ctx.measureText(text).width, fs * 1.3);
+    ctx.fillStyle = textOn(color); ctx.fillText(text, x1, ty + fs);
+  });
+}
+</script>
+</body>
+</html>
