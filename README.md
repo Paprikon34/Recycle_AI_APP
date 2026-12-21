@@ -24,13 +24,10 @@ Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 
 ## Stav
 
-- Celá cesta foto → server → YOLO → kategorie → nejbližší místa na mapě.
+- Celá cesta foto → server → AI model (**ViT / SigLIP 2** jako výchozí, volitelně **YOLO**) → kategorie → nejbližší místa na mapě.
 - Data o místech pro **Ostravu**: 1 703 kontejnerů, 27 sběrných dvorů, 88 lékáren (OpenStreetMap).
-- Vlastní model YOLO11n-cls je v `server/models/waste.pt` a server ho použije automaticky.
-  Na validační části datasetu dosáhl top-1 přesnosti 92,1 % a top-5 99,84 %.
-- **Omezení:** Model rozpoznává jen šest širokých tříd: karton, sklo, kovy, papír, plast a směsný odpad.
-  Zatím nerozlišuje baterie, léky ani další specifické druhy. Trénovací postup a zdroj datasetu
-  jsou v [server/training/README.md](server/training/README.md).
+- **Výchozí model:** `ViT-B-16-SigLIP2-384` (`MODEL_BACKEND=vit`) – zero-shot rozpoznává všech 14 kategorií z `server/app/waste_guide.py` a na reálných fotkách z aplikace dosáhl přesnosti **86,7 %** (13/15) oproti **46,7 %** (7/15) původního `YOLO11n-cls`. Podrobný benchmark a srovnání s OpenCLIP a Qwen3-VL-2B viz **[SROVNANI_MODELU.md](SROVNANI_MODELU.md)**.
+- Původní model `YOLO11n-cls` (`server/models/waste.pt`) zůstává v repozitáři jako volitelný záložní backend (`MODEL_BACKEND=yolo`). Trénovací postup a zdroj datasetu jsou v [server/training/README.md](server/training/README.md).
 - **K ověření:** Ověřit pravidla třídění s OZO Ostrava (např. kam patří nápojové kartony a kovy), viz
   `server/app/waste_guide.py`.
 

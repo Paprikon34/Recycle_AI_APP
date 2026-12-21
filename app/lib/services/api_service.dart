@@ -15,12 +15,16 @@ class ApiService {
   static const _prefsKey = 'api_url';
   static const _tokenKey = 'auth_token';
   static const _visitorKey = 'visitor_id';
+  static const _modelKey = 'selected_model';
 
   String baseUrl;
   String? authToken;
   String? visitorId;
   String? username;
   bool serverSavePhotos;
+  String selectedModel;
+  String serverModelBackend;
+  bool _hasLocalModelChoice = false;
 
   ApiService({
     String? baseUrl,
@@ -28,6 +32,8 @@ class ApiService {
     this.visitorId,
     this.username,
     this.serverSavePhotos = true,
+    this.selectedModel = 'vit',
+    this.serverModelBackend = 'vit',
   }) : baseUrl = baseUrl ?? AppConfig.defaultApiUrl;
 
   bool get isLoggedIn => username != null;
@@ -37,12 +43,18 @@ class ApiService {
         if (visitorId != null) 'X-Visitor-Id': visitorId!,
       };
 
-  /// Načte adresu serveru, anonymní ID návštěvníka a ověří přihlášení.
+  /// Načte adresu serveru, vybraný model, anonymní ID návštěvníka a ověří přihlášení.
   Future<void> loadSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     baseUrl = prefs.getString(_prefsKey) ?? baseUrl;
     authToken = prefs.getString(_tokenKey) ?? authToken;
     visitorId = prefs.getString(_visitorKey) ?? visitorId;
+    final savedModel = prefs.getString(_modelKey);
+    if (savedModel == 'vit' || savedModel == 'yolo') {
+      selectedModel = savedModel!;
+      _hasLocalModelChoice = true;
+    }
+    await isOnline();
     await refreshAuth();
   }
 
@@ -64,6 +76,11 @@ class ApiService {
         if (body['authenticated'] == true) {
           username = body['username'] as String?;
           serverSavePhotos = body['save_photos'] as bool? ?? true;
+          final mb = body['model_backend'] as String?;
+          if (mb == 'vit' || mb == 'yolo') {
+            serverModelBackend = mb!;
+            if (!_hasLocalModelChoice) selectedModel = mb;
+          }
           return;
         }
         username = null;
@@ -87,6 +104,11 @@ class ApiService {
     final body = _decode(res);
     username = body['username'] as String?;
     serverSavePhotos = body['save_photos'] as bool? ?? true;
+    final mb = body['model_backend'] as String?;
+    if (mb == 'vit' || mb == 'yolo') {
+      serverModelBackend = mb!;
+      if (!_hasLocalModelChoice) selectedModel = mb;
+    }
     final token = body['token'] as String?;
     if (token != null && token.isNotEmpty) {
       authToken = token;
@@ -122,6 +144,32 @@ class ApiService {
     return serverSavePhotos;
   }
 
+  /// Nastaví model pro rozpoznávání ('vit' nebo 'yolo').
+  /// Uloží volbu lokálně a přihlášenému adminovi ji zároveň propíše jako výchozí na server.
+  Future<String> setSelectedModel(String backend) async {
+    final clean = backend == 'yolo' ? 'yolo' : 'vit';
+    selectedModel = clean;
+    _hasLocalModelChoice = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_modelKey, clean);
+
+    if (isLoggedIn) {
+      final res = await http
+          .patch(
+            Uri.parse('$baseUrl/api/v1/admin/settings'),
+            headers: {'Content-Type': 'application/json', ...authHeaders},
+            body: jsonEncode({'model_backend': clean}),
+          )
+          .timeout(AppConfig.requestTimeout);
+      final body = _decode(res);
+      final serverVal = body['model_backend'] as String?;
+      if (serverVal == 'vit' || serverVal == 'yolo') {
+        serverModelBackend = serverVal!;
+      }
+    }
+    return selectedModel;
+  }
+
   /// Vrátí krátkodobý podepsaný odkaz ke stažení Android aplikace (.apk) pro přihlášeného admina.
   Future<String> getApkDownloadUrl() async {
     final res = await http
@@ -142,13 +190,24 @@ class ApiService {
     return '$cleanBase$cleanPath';
   }
 
-  /// Ověří, že server běží.
+  /// Ověří, že server běží, a načte výchozí model serveru.
   Future<bool> isOnline() async {
     try {
       final res = await http
           .get(Uri.parse('$baseUrl/api/v1/health'))
           .timeout(const Duration(seconds: 5));
-      return res.statusCode == 200;
+      if (res.statusCode == 200) {
+        try {
+          final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+          final mb = body['model_backend'] as String?;
+          if (mb == 'vit' || mb == 'yolo') {
+            serverModelBackend = mb!;
+            if (!_hasLocalModelChoice) selectedModel = mb;
+          }
+        } catch (_) {}
+        return true;
+      }
+      return false;
     } catch (_) {
       return false;
     }
@@ -161,6 +220,7 @@ class ApiService {
       Uri.parse('$baseUrl/api/v1/recognize'),
     );
     request.headers.addAll(authHeaders);
+    request.fields['model'] = selectedModel;
     final bytes = await photo.readAsBytes();
     request.files.add(http.MultipartFile.fromBytes(
       'image',

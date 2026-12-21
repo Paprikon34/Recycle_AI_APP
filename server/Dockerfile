@@ -11,6 +11,7 @@ RUN useradd -m -u 1000 appuser
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     YOLO_CONFIG_DIR=/tmp/Ultralytics \
+    HF_HOME=/code/server/storage/hf_cache \
     HOME=/home/appuser \
     PATH=/home/appuser/.local/bin:$PATH
 

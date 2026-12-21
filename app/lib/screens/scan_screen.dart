@@ -98,6 +98,25 @@ class _ScanScreenState extends State<ScanScreen> {
                 style: theme.textTheme.bodyLarge
                     ?.copyWith(color: scheme.onSurfaceVariant),
               ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: scheme.outline.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    widget.api.selectedModel == 'yolo'
+                        ? 'Aktivní model: YOLO (změníš v Nastavení)'
+                        : 'Aktivní model: ViT (změníš v Nastavení)',
+                    style: theme.textTheme.labelMedium
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
               if (_offline) ...[
                 const SizedBox(height: 12),
                 _OfflineNotice(onRetry: _checkServer),

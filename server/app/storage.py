@@ -170,6 +170,26 @@ class ScanStorage:
             )
         return enabled
 
+    def get_model_backend(self, default: str = "vit") -> str:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = 'model_backend'"
+            ).fetchone()
+        val = (row["value"] if row else default).strip().lower()
+        return val if val in ("vit", "yolo") else default
+
+    def set_model_backend(self, backend: str) -> str:
+        clean = backend.strip().lower()
+        if clean not in ("vit", "yolo"):
+            raise ValueError(f"Neplatný model: {backend}")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES ('model_backend', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (clean,),
+            )
+        return clean
+
     # --- Uživatelé a relace ---
 
     def ensure_user(self, username: str, password: str) -> None:

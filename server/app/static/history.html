@@ -80,6 +80,28 @@
     cursor: pointer;
   }
   .save-toggle input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+  .model-select-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px 5px 13px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .model-select-wrap select {
+    width: auto;
+    padding: 4px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
 
   /* Login obrazovka */
   .login-shell {
@@ -195,6 +217,31 @@
   .bin-tip { color: var(--muted); font-size: 13px; margin-top: 3px; }
   .meta-block { font-size: 13px; color: var(--muted); }
   .meta-block strong { color: var(--ink); }
+  .model-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    border: 1px solid transparent;
+    width: fit-content;
+  }
+  .model-pill.vit {
+    background: rgba(23, 99, 63, 0.14);
+    color: var(--accent);
+    border-color: rgba(23, 99, 63, 0.28);
+  }
+  .model-pill.yolo {
+    background: rgba(180, 120, 20, 0.14);
+    color: #9a6500;
+    border-color: rgba(180, 120, 20, 0.30);
+  }
+  @media (prefers-color-scheme: dark) {
+    .model-pill.yolo { color: #f5c565; border-color: rgba(245, 197, 101, 0.35); }
+  }
   .dets { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
   .det-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   .det-name { min-width: 96px; color: var(--ink); }
@@ -279,6 +326,13 @@
       <div class="subtitle" id="summary">Načítám uložené záznamy…</div>
     </div>
     <div class="nav">
+      <label class="model-select-wrap" title="Výchozí AI model serveru pro rozpoznávání nových fotek">
+        <span>Model:</span>
+        <select id="modelSelect">
+          <option value="vit">ViT (SigLIP 2)</option>
+          <option value="yolo">YOLO (waste.pt)</option>
+        </select>
+      </label>
       <label class="save-toggle" title="Určuje, zda server ukládá fotky uživatelů">
         <input type="checkbox" id="saveToggle">
         <span>Ukládat fotky</span>
@@ -344,6 +398,15 @@ function fmtDist(m) {
   return m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 }
 
+function modelInfo(rawModel) {
+  const raw = String(rawModel || '').trim();
+  const lower = raw.toLowerCase();
+  if (lower.includes('vit') || lower.includes('siglip')) {
+    return { kind: 'vit', label: 'Model: ViT', full: raw || 'ViT (ViT-B-16-SigLIP2-384)' };
+  }
+  return { kind: 'yolo', label: 'Model: YOLO', full: raw ? `YOLO · ${raw}` : 'YOLO' };
+}
+
 function showLogin(msg = '') {
   $('appView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
@@ -351,11 +414,14 @@ function showLogin(msg = '') {
   $('loginUser').focus();
 }
 
-function showApp(username, savePhotos) {
+function showApp(username, savePhotos, modelBackend) {
   $('loginView').classList.add('hidden');
   $('appView').classList.remove('hidden');
   $('userBadge').textContent = username || 'admin';
   $('saveToggle').checked = Boolean(savePhotos);
+  if (modelBackend === 'vit' || modelBackend === 'yolo') {
+    $('modelSelect').value = modelBackend;
+  }
 }
 
 async function checkAuth() {
@@ -366,7 +432,7 @@ async function checkAuth() {
       showLogin();
       return;
     }
-    showApp(me.username, me.save_photos);
+    showApp(me.username, me.save_photos, me.model_backend);
     await initDashboard();
   } catch {
     showLogin('Nepodařilo se spojit se serverem.');
@@ -397,6 +463,9 @@ async function load() {
     return;
   }
   $('saveToggle').checked = Boolean(data.save_photos);
+  if (data.model_backend === 'vit' || data.model_backend === 'yolo') {
+    $('modelSelect').value = data.model_backend;
+  }
 
   const totalAll = Object.values(data.counts || {}).reduce((a, b) => a + b, 0);
   $('summary').textContent = totalAll === 0
@@ -446,6 +515,7 @@ function renderItems(items) {
     const c = item.category;
     const fg = textOn(c.color);
     const pct = Math.round((item.confidence || 0) * 100);
+    const mi = modelInfo(item.model);
     const topDets = (item.detections || []).slice(0, 4);
     const detHtml = topDets.map(d => {
       const p = Math.round((d.confidence || 0) * 100);
@@ -485,13 +555,15 @@ function renderItems(items) {
             <div class="time">${esc(fmtDate(item.created_at))}</div>
           </div>
 
+          <span class="model-pill ${mi.kind}" title="${esc(mi.full)}">🤖 ${esc(mi.label)}</span>
+
           <div class="bin-box" style="border-left-color:${esc(c.color)}">
             <div class="bin-title">Kam hodit: ${esc(c.bin)}</div>
             ${c.tip ? `<div class="bin-tip">${esc(c.tip)}</div>` : ''}
           </div>
 
           <div class="meta-block">
-            <strong>Jak AI rozhodla</strong> (${esc(item.model)}):
+            <strong>Jak AI rozhodla</strong> (${esc(mi.full)}):
             <div class="dets">${detHtml}</div>
           </div>
 
@@ -556,7 +628,7 @@ $('loginForm').addEventListener('submit', async (e) => {
       return;
     }
     $('loginPass').value = '';
-    showApp(data.username, data.save_photos);
+    showApp(data.username, data.save_photos, data.model_backend);
     await initDashboard();
   } catch {
     $('loginErr').textContent = 'Chyba spojení se serverem.';
@@ -583,6 +655,27 @@ $('saveToggle').addEventListener('change', async (e) => {
   }
   if (!res.ok) {
     e.target.checked = !want;
+  }
+});
+
+$('modelSelect').addEventListener('change', async (e) => {
+  const want = e.target.value;
+  e.target.disabled = true;
+  try {
+    const res = await fetch('/api/v1/admin/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model_backend: want })
+    });
+    if (res.status === 401) {
+      showLogin('Relace vypršela.');
+      return;
+    }
+    if (!res.ok) {
+      await load();
+    }
+  } finally {
+    e.target.disabled = false;
   }
 });
 

@@ -37,7 +37,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .model import WasteModel
+from .model import VALID_BACKENDS, WasteModel
 from .places import Places
 from .storage import SESSION_TTL_DAYS, ScanStorage
 from .waste_guide import CATEGORIES, get_label
@@ -210,6 +210,7 @@ class HistoryListResponse(BaseModel):
     counts: Dict[str, int]
     scope: str  # "all" pro přihlášeného, "own" pro běžného návštěvníka
     save_photos: Optional[bool] = None  # vrací se jen přihlášenému uživateli
+    model_backend: Optional[str] = None  # vrací se jen přihlášenému uživateli
 
 
 class ScanCreatePayload(BaseModel):
@@ -245,15 +246,19 @@ class AuthStatusOut(BaseModel):
     authenticated: bool
     username: Optional[str] = None
     save_photos: Optional[bool] = None
+    model_backend: Optional[str] = None
     token: Optional[str] = None
 
 
 class AdminSettingsIn(BaseModel):
-    save_photos: bool
+    save_photos: Optional[bool] = None
+    model_backend: Optional[str] = None
 
 
 class AdminSettingsOut(BaseModel):
     save_photos: bool
+    model_backend: str
+    model: str
 
 
 def _category(key: str) -> CategoryOut:
@@ -358,10 +363,13 @@ def download_apk(request: Request, dt: Optional[str] = None):
 
 @app.get("/api/v1/health")
 def health():
+    active = storage.get_model_backend(default=model.default_backend)
     return {
         "status": "ok",
         "version": API_VERSION,
-        "model": model.name,
+        "model": model.model_name(active),
+        "model_backend": active,
+        "available_models": model.available_models(),
         "places": len(places.places),
     }
 
@@ -390,6 +398,7 @@ async def login(body: LoginIn, request: Request, response: Response):
         authenticated=True,
         username=username,
         save_photos=storage.get_save_photos(),
+        model_backend=storage.get_model_backend(default=model.default_backend),
         token=token,
     )
 
@@ -409,17 +418,39 @@ def auth_me(user: Optional[str] = Depends(get_optional_user)):
         authenticated=True,
         username=user,
         save_photos=storage.get_save_photos(),
+        model_backend=storage.get_model_backend(default=model.default_backend),
     )
 
 
 @app.get("/api/v1/admin/settings", response_model=AdminSettingsOut)
 def get_admin_settings(_: str = Depends(require_user)):
-    return AdminSettingsOut(save_photos=storage.get_save_photos())
+    active = storage.get_model_backend(default=model.default_backend)
+    return AdminSettingsOut(
+        save_photos=storage.get_save_photos(),
+        model_backend=active,
+        model=model.model_name(active),
+    )
 
 
 @app.patch("/api/v1/admin/settings", response_model=AdminSettingsOut)
 def update_admin_settings(body: AdminSettingsIn, _: str = Depends(require_user)):
-    return AdminSettingsOut(save_photos=storage.set_save_photos(body.save_photos))
+    save_photos = (
+        storage.set_save_photos(body.save_photos)
+        if body.save_photos is not None
+        else storage.get_save_photos()
+    )
+    if body.model_backend is not None:
+        raw = body.model_backend.strip().lower()
+        if raw not in VALID_BACKENDS:
+            raise HTTPException(status_code=400, detail="Neznámý model. Použij 'vit' nebo 'yolo'.")
+        active = storage.set_model_backend(raw)
+    else:
+        active = storage.get_model_backend(default=model.default_backend)
+    return AdminSettingsOut(
+        save_photos=save_photos,
+        model_backend=active,
+        model=model.model_name(active),
+    )
 
 
 # --- Veřejné API pro rozpoznávání a mapu ---
@@ -430,13 +461,24 @@ async def recognize(
     request: Request,
     response: Response,
     image: UploadFile = File(...),
+    model_form: Optional[str] = Form(None, alias="model"),
 ):
     data = await image.read()
     _validate_image(image, data)
 
+    requested = (model_form or request.query_params.get("model") or "").strip().lower()
+    if requested:
+        if requested not in VALID_BACKENDS:
+            raise HTTPException(status_code=400, detail="Neznámý model. Použij 'vit' nebo 'yolo'.")
+        chosen_backend = requested
+    else:
+        chosen_backend = storage.get_model_backend(default=model.default_backend)
+
     try:
-        # YOLO je blokující výpočet -> mimo event loop, ať server mezitím odpovídá dál
-        dets = await run_in_threadpool(model.predict, data)
+        # Výpočet AI modelu mimo event loop, ať server mezitím odpovídá dál
+        dets, used_model_name = await run_in_threadpool(
+            model.predict_with_name, data, chosen_backend
+        )
     except Exception:
         raise HTTPException(status_code=400, detail="Fotku se nepodařilo zpracovat")
 
@@ -474,7 +516,7 @@ async def recognize(
                 label=top.label,
                 name=name,
                 confidence=round(top.confidence, 3),
-                model=model.name,
+                model=used_model_name,
                 category_key=cat.key,
                 category_name=cat.name,
                 category_bin=cat.bin,
@@ -497,7 +539,7 @@ async def recognize(
         category=cat,
         box=top_box,
         detections=det_list,
-        model=model.name,
+        model=used_model_name,
         scan_id=scan_id,
         place_token=place_token,
         visitor_id=visitor_id,
@@ -565,6 +607,7 @@ def list_history(
             counts=counts,
             scope="all",
             save_photos=storage.get_save_photos(),
+            model_backend=storage.get_model_backend(default=model.default_backend),
         )
 
     visitor_id = _extract_visitor_id(request)

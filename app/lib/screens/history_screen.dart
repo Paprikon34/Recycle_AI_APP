@@ -332,7 +332,15 @@ class _ScanCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(item.name, style: theme.textTheme.titleMedium),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(item.name, style: theme.textTheme.titleMedium),
+                        ),
+                        const SizedBox(width: 6),
+                        _ModelBadge(model: item.model),
+                      ],
+                    ),
                     Text(
                       'Kam hodit: ${cat.bin}',
                       style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
@@ -505,7 +513,13 @@ class _ScanDetailSheetState extends State<_ScanDetailSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          Text(item.name, style: theme.textTheme.headlineSmall),
+          Row(
+            children: [
+              Expanded(child: Text(item.name, style: theme.textTheme.headlineSmall)),
+              const SizedBox(width: 8),
+              _ModelBadge(model: item.model),
+            ],
+          ),
           const SizedBox(height: 4),
           Text('Kam vyhodit: ${cat.bin}', style: theme.textTheme.titleMedium),
           if (cat.tip.isNotEmpty) ...[
@@ -513,7 +527,7 @@ class _ScanDetailSheetState extends State<_ScanDetailSheet> {
             Text(cat.tip, style: theme.textTheme.bodyMedium),
           ],
           const SizedBox(height: 16),
-          Text('Jak AI rozhodla (${item.model})', style: theme.textTheme.titleSmall),
+          Text('Jak AI rozhodla (${_formatModelDetail(item.model)})', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
           for (final d in item.detections.take(5)) ...[
             Row(
@@ -605,6 +619,52 @@ class _ScanDetailSheetState extends State<_ScanDetailSheet> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+bool _isVitModel(String model) {
+  final m = model.toLowerCase();
+  return m.contains('vit') || m.contains('siglip');
+}
+
+String _formatModelBadge(String model) => _isVitModel(model) ? 'Model: ViT' : 'Model: YOLO';
+
+String _formatModelDetail(String model) {
+  final trimmed = model.trim();
+  if (_isVitModel(trimmed)) {
+    return trimmed.isEmpty ? 'Model: ViT' : 'Model: $trimmed';
+  }
+  return trimmed.isEmpty ? 'Model: YOLO' : 'Model: YOLO · $trimmed';
+}
+
+class _ModelBadge extends StatelessWidget {
+  final String model;
+
+  const _ModelBadge({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final isVit = _isVitModel(model);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = isVit
+        ? (isDark ? const Color(0xFF6CCB98) : const Color(0xFF17633F))
+        : (isDark ? const Color(0xFFF5C565) : const Color(0xFF9A6500));
+    final bg = fg.withValues(alpha: isDark ? 0.18 : 0.14);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        _formatModelBadge(model),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: fg,
+              fontWeight: FontWeight.w700,
+            ),
       ),
     );
   }

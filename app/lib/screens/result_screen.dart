@@ -541,8 +541,9 @@ class _Header extends StatelessWidget {
             style: theme.textTheme.titleMedium?.copyWith(color: fg),
           ),
           Text(
-            'Jistota rozpoznání ${(result.confidence * 100).round()} %',
-            style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.8)),
+            'Jistota rozpoznání ${(result.confidence * 100).round()} % · '
+            '${result.model.toLowerCase().contains('vit') || result.model.toLowerCase().contains('siglip') ? 'Model: ViT' : 'Model: YOLO'}',
+            style: theme.textTheme.bodyMedium?.copyWith(color: fg.withValues(alpha: 0.85)),
           ),
           if (others.isNotEmpty)
             Text(

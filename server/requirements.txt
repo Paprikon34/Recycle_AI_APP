@@ -1,5 +1,9 @@
 fastapi==0.115.6
 uvicorn[standard]==0.32.1
 python-multipart==0.0.20
-ultralytics>=8.3.0     # YOLO (stáhne i PyTorch)
 pillow>=10.0
+open-clip-torch>=3.0.0     # ViT / SigLIP 2 (výchozí model)
+transformers>=4.48.0       # tokenizer pro SigLIP 2 (stáhne kompatibilní tokenizers)
+sentencepiece>=0.2.0
+protobuf>=4.25.0
+ultralytics>=8.3.0         # volitelný záložní YOLO backend (MODEL_BACKEND=yolo)

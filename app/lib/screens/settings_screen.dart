@@ -101,6 +101,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _selectModel(String backend) async {
+    if (_busySetting || widget.api.selectedModel == backend) return;
+    setState(() => _busySetting = true);
+    try {
+      await widget.api.setSelectedModel(backend);
+      if (mounted) {
+        setState(() {});
+        widget.onAuthChanged?.call();
+        final label = backend == 'vit' ? 'ViT (SigLIP 2)' : 'YOLO (waste.pt)';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Model pro rozpoznávání nastaven na $label.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nepodařilo se uložit výběr modelu na server.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busySetting = false);
+    }
+  }
+
   Future<void> _toggleSavePhotos(bool enabled) async {
     setState(() => _busySetting = true);
     try {
@@ -160,6 +188,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               onTap: _check,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Model pro rozpoznávání', style: theme.textTheme.bodyLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.api.selectedModel == 'vit'
+                        ? 'ViT (SigLIP 2) · 14 kategorií, vyšší přesnost (~1 s)'
+                        : 'YOLO (waste.pt) · 6 základních kategorií, nejrychlejší (~0,1 s)',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment<String>(
+                          value: 'vit',
+                          label: Text('ViT'),
+                          icon: Icon(Icons.auto_awesome, size: 18),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'yolo',
+                          label: Text('YOLO'),
+                          icon: Icon(Icons.bolt, size: 18),
+                        ),
+                      ],
+                      selected: {widget.api.selectedModel},
+                      onSelectionChanged: _busySetting
+                          ? null
+                          : (sel) {
+                              if (sel.isNotEmpty) _selectModel(sel.first);
+                            },
+                    ),
+                  ),
+                  if (loggedIn) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Jako přihlášený admin tím měníš i výchozí model serveru.',
+                      style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ]),
           const SizedBox(height: 24),
