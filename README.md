@@ -132,7 +132,18 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 | `SROVNANI_MODELU.md` | benchmark YOLO vs. SigLIP 2 (ViT) vs. OpenCLIP vs. Qwen3-VL-2B na reálných fotkách |
 | `DOUCOVANI_AI.md` | postup okamžitého doučování ViT i dotrénování YOLO |
 
-Mapová data © přispěvatelé [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
+## Licence a zdroje
+
+| Součást | Model / balíček / zdroj | Licence |
+|---|---|---|
+| **Výchozí AI model (ViT)** | [Google SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-384) (`timm/ViT-B-16-SigLIP2-384`) | **Apache-2.0** |
+| **Knihovny pro ViT** | `open-clip-torch` (MIT), `timm` (Apache-2.0), `transformers` (Apache-2.0), `PyTorch` (BSD-3-Clause) | **MIT / Apache-2.0 / BSD** |
+| **Volitelný AI model (YOLO)** | [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics) (`ultralytics`, váhy odvozené z `yolo11n-cls.pt` v `server/models/waste.pt`) | **AGPL-3.0** *(nebo komerční Ultralytics Enterprise)* |
+| **Trénovací dataset pro `waste.pt`** | [Waste Classification Harmonized Dataset](https://huggingface.co/datasets/TrashBusters/combined) | **MIT** |
+| **Mapová data** | © přispěvatelé [OpenStreetMap](https://www.openstreetmap.org/copyright) | **ODbL** |
+| **Aplikace a backend** | Flutter (BSD-3-Clause), FastAPI (MIT), Pillow (MIT-CMU) | **BSD / MIT** |
+
+> **Poznámka k AGPL-3.0:** Model **ViT (SigLIP 2)** a všechny jeho knihovny jsou pod permisivními licencemi **Apache-2.0 / MIT** (volné i pro případné uzavřené komerční použití). Volitelný backend **YOLO (`ultralytics`)** podléhá licenci **AGPL-3.0**, která při síťovém provozu vyžaduje zveřejnění zdrojových kódů serveru pod AGPL-3.0 (pro otevřený soutěžní/studentský repozitář je v pořádku; pro případné uzavřené nasazení lze závislost `ultralytics` a `waste.pt` jednoduše odebrat a používat čistě ViT).
 
 ## Tým
 
