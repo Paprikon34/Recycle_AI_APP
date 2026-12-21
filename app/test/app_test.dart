@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:recycle_ai/models/place.dart';
 import 'package:recycle_ai/models/recognition_result.dart';
+import 'package:recycle_ai/models/scan_record.dart';
 import 'package:recycle_ai/main.dart';
 import 'package:recycle_ai/screens/result_screen.dart';
 import 'package:recycle_ai/services/api_service.dart';
@@ -144,12 +145,52 @@ void main() {
     expect(find.text('Vyfotit'), findsOneWidget);
     expect(find.text('Vybrat fotku z galerie'), findsOneWidget);
     expect(find.textContaining('Server je nedostupný'), findsOneWidget); // v testu server neběží
-    // spodní menu
+    // spodní menu pro nepřihlášeného uživatele (bez Přehledu)
     for (final tab in ['Třídit', 'Mapa', 'SWAP', 'Nastavení']) {
       expect(find.text(tab), findsOneWidget);
     }
+    expect(find.text('Přehled'), findsNothing);
+    await tester.tap(find.text('Nastavení'));
+    await tester.pumpAndSettle();
+    expect(find.text('Přihlásit se'), findsOneWidget);
+    expect(find.text('Ukládat nafocené fotky'), findsNothing);
+    expect(find.text('Webový přehled nafocených obalů'), findsNothing);
+
     await tester.tap(find.text('SWAP'));
     await tester.pumpAndSettle();
     expect(find.text('Tato část je předmětem jednání. Vývoj je v procesu.'), findsOneWidget);
+  });
+
+  testWidgets('přihlášený uživatel vidí Přehled a nastavení ukládání fotek', (tester) async {
+    SharedPreferences.setMockInitialValues({'api_url': 'http://localhost:1'});
+    final api = FakeApi()..username = 'admin';
+    await tester.pumpWidget(RecycleAiApp(api: api));
+    await tester.pumpAndSettle();
+    expect(find.text('Přehled'), findsOneWidget);
+    await tester.tap(find.text('Nastavení'));
+    await tester.pumpAndSettle();
+    expect(find.text('Přihlášen jako admin'), findsOneWidget);
+    expect(find.text('Ukládat nafocené fotky'), findsOneWidget);
+    expect(find.text('Webový přehled nafocených obalů'), findsOneWidget);
+  });
+
+  test('načte historii uložených nafocených obalů', () {
+    const historyJson = '''
+    {"items":[{"id":7,"created_at":"2026-12-21T11:30:00+00:00",
+      "image_url":"/api/v1/history/7/image","label":"plastic","name":"Plast",
+      "confidence":0.91,"model":"waste.pt (classify)",
+      "category":{"key":"plast","name":"Plast","bin":"Žlutý kontejner","tip":"Sešlápni PET lahve.","color":"#F5C518","has_places":true},
+      "box":null,"detections":[{"label":"plastic","name":"Plast","confidence":0.91,"box":null}],
+      "nearest_place":{"id":"node/1","lat":49.83,"lon":18.29,"kind":"container","name":"","address":"Solná 3","opening_hours":"","distance_m":84},
+      "user_category":null,"user_note":"PET lahev od vody"}],
+     "total":1,"counts":{"plast":1}}
+    ''';
+    final page = HistoryPage.fromJson(jsonDecode(historyJson));
+    expect(page.total, 1);
+    expect(page.totalAll, 1);
+    expect(page.items.single.id, 7);
+    expect(page.items.single.category.tip, 'Sešlápni PET lahve.');
+    expect(page.items.single.nearestPlace?.address, 'Solná 3');
+    expect(page.items.single.userNote, 'PET lahev od vody');
   });
 }

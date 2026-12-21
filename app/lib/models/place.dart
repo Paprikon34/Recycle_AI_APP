@@ -33,6 +33,17 @@ class Place {
         distanceM: (json['distance_m'] as num).toInt(),
       );
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'lat': lat,
+        'lon': lon,
+        'kind': kind,
+        'name': name,
+        'address': address,
+        'opening_hours': openingHours,
+        'distance_m': distanceM,
+      };
+
   String get kindName => switch (kind) {
         'centre' => 'Sběrný dvůr',
         'pharmacy' => 'Lékárna',

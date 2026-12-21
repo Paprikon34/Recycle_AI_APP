@@ -9,6 +9,8 @@ class RecognitionResult {
   final Rect? box;
   final List<Detection> detections;
   final String model;
+  final int? scanId;
+  final String? placeToken;
 
   RecognitionResult({
     required this.label,
@@ -18,6 +20,8 @@ class RecognitionResult {
     required this.box,
     required this.detections,
     required this.model,
+    this.scanId,
+    this.placeToken,
   });
 
   factory RecognitionResult.fromJson(Map<String, dynamic> json) {
@@ -31,6 +35,8 @@ class RecognitionResult {
           .map((d) => Detection.fromJson(d as Map<String, dynamic>))
           .toList(),
       model: json['model'] as String? ?? '',
+      scanId: (json['scan_id'] as num?)?.toInt(),
+      placeToken: json['place_token'] as String?,
     );
   }
 }
@@ -40,6 +46,7 @@ class WasteCategory {
   final String key;
   final String name;
   final String bin;
+  final String tip;
   final Color color;
 
   /// false = nehledá se na mapě (směsný odpad patří do popelnice doma).
@@ -49,6 +56,7 @@ class WasteCategory {
     required this.key,
     required this.name,
     required this.bin,
+    this.tip = '',
     required this.color,
     required this.hasPlaces,
   });
@@ -57,6 +65,7 @@ class WasteCategory {
         key: json['key'] as String,
         name: json['name'] as String,
         bin: json['bin'] as String,
+        tip: json['tip'] as String? ?? '',
         color: parseHexColor(json['color'] as String),
         hasPlaces: json['has_places'] as bool,
       );
@@ -83,6 +92,13 @@ class Detection {
         confidence: (json['confidence'] as num).toDouble(),
         box: parseBox(json['box']),
       );
+
+  Map<String, dynamic> toJson() => {
+        'label': label,
+        'name': name,
+        'confidence': confidence,
+        'box': boxToList(box),
+      };
 }
 
 Rect? parseBox(dynamic raw) {
@@ -90,6 +106,9 @@ Rect? parseBox(dynamic raw) {
   final v = raw.map((e) => (e as num).toDouble()).toList();
   return Rect.fromLTRB(v[0], v[1], v[2], v[3]);
 }
+
+List<double>? boxToList(Rect? box) =>
+    box == null ? null : [box.left, box.top, box.right, box.bottom];
 
 Color parseHexColor(String hex) =>
     Color(int.parse(hex.replaceFirst('#', ''), radix: 16) | 0xFF000000);

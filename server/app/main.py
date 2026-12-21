@@ -1,47 +1,63 @@
 """
 Recycle AI – API server.
 
-Appka pošle fotku -> YOLO pozná, co to je -> appka si řekne o nejbližší místa, kam to vyhodit.
-
-Endpointy (verze v1):
-  GET  /api/v1/health                 – je server živý?
-  POST /api/v1/recognize              – multipart s polem "image" (JPEG/PNG/WEBP)
-                                        -> co to je + kategorie (viz RecognitionResponse)
-  GET  /api/v1/categories             – druhy odpadu (pro filtr na mapě)
-  GET  /api/v1/places?category=plast&lat=49.83&lon=18.28&limit=5
-                                      -> nejbližší místa pro danou kategorii
+Veřejná část (pro každého bez přihlášení):
   GET  /                              – přesměruje na appku (/app/)
-  GET  /app/                          – appka v prohlížeči (hotová verze v server/web/,
-                                        po `flutter build web` se použije čerstvá z app/build/web/)
-  GET  /test                          – jednoduchá testovací stránka (jen pro vývoj)
+  GET  /app/                          – appka v prohlížeči
+  GET  /test                          – jednoduchá testovací stránka
+  GET  /api/v1/health                 – je server živý?
+  POST /api/v1/recognize              – rozpoznání odpadu na fotce
+  GET  /api/v1/categories             – druhy odpadu
+  GET  /api/v1/places                 – nejbližší místa pro danou kategorii
+  POST /api/v1/scans/place            – doplnění nejbližšího místa pomocí place_tokenu
 
-Spuštění (ze složky server/):
-  .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
-Dokumentace API v prohlížeči: http://localhost:8000/docs
+Autentizace a správa (přehled a nastavení ukládání jen pro přihlášené):
+  POST   /api/v1/auth/login           – přihlášení (nastaví HttpOnly cookie + vrátí token)
+  POST   /api/v1/auth/logout          – odhlášení
+  GET    /api/v1/auth/me              – stav přihlášení a nastavení ukládání (pokud přihlášen)
+  PATCH  /api/v1/admin/settings       – zapnutí/vypnutí ukládání fotek (jen přihlášení)
+  GET    /prehled, /history           – webový přehled (vyžaduje přihlášení)
+  GET    /api/v1/history              – seznam uložených nafocených obalů (jen přihlášení)
+  POST   /api/v1/history              – ruční uložení záznamu (jen přihlášení)
+  GET    /api/v1/history/{id}         – detail záznamu (jen přihlášení)
+  PATCH  /api/v1/history/{id}         – úprava poznámky/návrhu/místa (jen přihlášení)
+  DELETE /api/v1/history/{id}         – smazání záznamu a fotky (jen přihlášení)
+  GET    /api/v1/history/{id}/image   – uložená fotka (jen přihlášení)
 """
 
+import asyncio
+import json
+import os
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .model import WasteModel
 from .places import Places
+from .storage import SESSION_TTL_DAYS, ScanStorage
 from .waste_guide import CATEGORIES, get_label
 
-API_VERSION = "0.3.0"
+API_VERSION = "0.5.0"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+SESSION_COOKIE = "recycle_session"
 
 app = FastAPI(title="Recycle AI API", version=API_VERSION)
 
 model = WasteModel()  # načte se jednou při startu serveru
 places = Places()
+storage = ScanStorage()
 
-# Náhled appky v prohlížeči (jen pro vývoj na počítači; na mobilu běží appka nativně)
+# Výchozí administrátorský účet z proměnných prostředí (hashovaný v SQLite přes scrypt)
+_admin_user = os.getenv("ADMIN_USERNAME", "").strip()
+_admin_pass = os.getenv("ADMIN_PASSWORD", "")
+if _admin_user and _admin_pass:
+    storage.ensure_user(_admin_user, _admin_pass)
+
 # Appka v prohlížeči. Čerstvě sestavená (vývojář: flutter build web) má přednost,
 # jinak hotová verze přibalená v server/web/ (kvůli ní nikdo nepotřebuje Flutter).
 WEB_FRESH = Path(__file__).resolve().parents[2] / "app" / "build" / "web"
@@ -67,19 +83,45 @@ app.mount("/app", _AppPreview(directory=WEB_PREVIEW, html=True, check_dir=False)
           name="app-preview")
 
 
+def _extract_token(request: Request) -> Optional[str]:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        tok = auth[7:].strip()
+        if tok:
+            return tok
+    cookie_tok = request.cookies.get(SESSION_COOKIE)
+    return cookie_tok.strip() if cookie_tok else None
+
+
+def get_optional_user(request: Request) -> Optional[str]:
+    return storage.get_session_user(_extract_token(request))
+
+
+def require_user(request: Request) -> str:
+    user = get_optional_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Pro tuto akci je vyžadováno přihlášení.")
+    return user
+
+
+def _is_https(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    return proto == "https"
+
+
 class CategoryOut(BaseModel):
-    key: str        # např. "plast" – appka s ním volá /api/v1/places
-    name: str       # např. "Plast"
-    bin: str        # např. "Žlutý kontejner"
-    color: str      # hex barva pro UI
-    has_places: bool  # False = nehledá se na mapě (směsný odpad patří do popelnice doma)
+    key: str
+    name: str
+    bin: str
+    tip: str = ""
+    color: str
+    has_places: bool
 
 
 class Detection(BaseModel):
     label: str
     name: str
     confidence: float
-    # [x1, y1, x2, y2] v rozsahu 0–1 vůči fotce; null u klasifikačního modelu
     box: Optional[List[float]] = None
 
 
@@ -91,13 +133,15 @@ class RecognitionResponse(BaseModel):
     box: Optional[List[float]] = None
     detections: List[Detection]
     model: str
+    scan_id: Optional[int] = None      # vrací se jen přihlášenému uživateli
+    place_token: Optional[str] = None  # podepsaný token pouze pro doplnění nejbližšího místa
 
 
 class Place(BaseModel):
     id: str
     lat: float
     lon: float
-    kind: str           # container / centre (sběrný dvůr) / pharmacy
+    kind: str
     name: str
     address: str
     opening_hours: str
@@ -107,18 +151,142 @@ class Place(BaseModel):
 class PlacesResponse(BaseModel):
     category: str
     places: List[Place]
-    source: str         # povinné uvedení zdroje (OpenStreetMap)
+    source: str
+
+
+class ScanRecordOut(BaseModel):
+    id: int
+    created_at: str
+    image_url: str
+    label: str
+    name: str
+    confidence: float
+    model: str
+    category: CategoryOut
+    box: Optional[List[float]] = None
+    detections: List[Detection]
+    nearest_place: Optional[Place] = None
+    user_category: Optional[CategoryOut] = None
+    user_note: Optional[str] = None
+
+
+class HistoryListResponse(BaseModel):
+    items: List[ScanRecordOut]
+    total: int
+    counts: Dict[str, int]
+    save_photos: bool
+
+
+class ScanCreatePayload(BaseModel):
+    label: str
+    name: str
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    model: str = ""
+    category_key: str
+    box: Optional[List[float]] = None
+    detections: List[Detection] = Field(default_factory=list)
+    nearest_place: Optional[Place] = None
+    user_category: Optional[str] = None
+    user_note: Optional[str] = None
+
+
+class ScanUpdateIn(BaseModel):
+    user_note: Optional[str] = None
+    user_category: Optional[str] = None
+    nearest_place: Optional[Place] = None
+
+
+class AttachPlaceIn(BaseModel):
+    place_token: str
+    nearest_place: Place
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class AuthStatusOut(BaseModel):
+    authenticated: bool
+    username: Optional[str] = None
+    save_photos: Optional[bool] = None
+    token: Optional[str] = None
+
+
+class AdminSettingsIn(BaseModel):
+    save_photos: bool
+
+
+class AdminSettingsOut(BaseModel):
+    save_photos: bool
 
 
 def _category(key: str) -> CategoryOut:
     c = CATEGORIES[key]
-    return CategoryOut(key=key, name=c["name"], bin=c["bin"], color=c["color"],
-                       has_places=bool(c["kinds"]))
+    return CategoryOut(
+        key=key,
+        name=c["name"],
+        bin=c["bin"],
+        tip=c["tip"],
+        color=c["color"],
+        has_places=bool(c["kinds"]),
+    )
+
+
+def _scan_out(rec: dict) -> ScanRecordOut:
+    cat = (
+        _category(rec["category_key"])
+        if rec["category_key"] in CATEGORIES
+        else CategoryOut(
+            key=rec["category_key"],
+            name=rec["category_name"],
+            bin=rec["category_bin"],
+            tip=rec["category_tip"],
+            color=rec["category_color"],
+            has_places=rec["has_places"],
+        )
+    )
+    user_cat_key = rec.get("user_category")
+    user_cat = _category(user_cat_key) if user_cat_key and user_cat_key in CATEGORIES else None
+    nearest = Place(**rec["nearest_place"]) if rec.get("nearest_place") else None
+
+    return ScanRecordOut(
+        id=rec["id"],
+        created_at=rec["created_at"],
+        image_url=f"/api/v1/history/{rec['id']}/image",
+        label=rec["label"],
+        name=rec["name"],
+        confidence=rec["confidence"],
+        model=rec["model"],
+        category=cat,
+        box=rec.get("box"),
+        detections=[Detection(**d) for d in rec.get("detections", [])],
+        nearest_place=nearest,
+        user_category=user_cat,
+        user_note=rec.get("user_note"),
+    )
+
+
+def _validate_image(image: UploadFile, data: bytes) -> None:
+    if image.content_type not in ("image/jpeg", "image/png", "image/webp"):
+        raise HTTPException(status_code=415, detail="Podporované formáty: JPEG, PNG, WEBP")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Fotka je moc velká (max 10 MB)")
 
 
 @app.get("/", include_in_schema=False)
 def home():
     return RedirectResponse("/app/")
+
+
+@app.get("/prehled", include_in_schema=False)
+@app.get("/history", include_in_schema=False)
+def history_page():
+    """Webový přehled uložených fotek (stránka vyžaduje přihlášení přes /api/v1/auth/login)."""
+    return FileResponse(
+        Path(__file__).parent / "static" / "history.html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/test", include_in_schema=False)
@@ -129,18 +297,80 @@ def test_page():
 
 @app.get("/api/v1/health")
 def health():
-    return {"status": "ok", "version": API_VERSION, "model": model.name,
-            "places": len(places.places)}
+    return {
+        "status": "ok",
+        "version": API_VERSION,
+        "model": model.name,
+        "places": len(places.places),
+    }
+
+
+# --- Autentizace ---
+
+
+@app.post("/api/v1/auth/login", response_model=AuthStatusOut)
+async def login(body: LoginIn, request: Request, response: Response):
+    username = storage.authenticate_user(body.username, body.password)
+    if not username:
+        await asyncio.sleep(0.4)
+        raise HTTPException(status_code=401, detail="Neplatné uživatelské jméno nebo heslo.")
+
+    token = storage.create_session(username)
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        max_age=SESSION_TTL_DAYS * 86400,
+        httponly=True,
+        secure=_is_https(request),
+        samesite="lax",
+        path="/",
+    )
+    return AuthStatusOut(
+        authenticated=True,
+        username=username,
+        save_photos=storage.get_save_photos(),
+        token=token,
+    )
+
+
+@app.post("/api/v1/auth/logout")
+def logout(request: Request, response: Response):
+    storage.delete_session(_extract_token(request))
+    response.delete_cookie(key=SESSION_COOKIE, path="/")
+    return {"authenticated": False}
+
+
+@app.get("/api/v1/auth/me", response_model=AuthStatusOut)
+def auth_me(user: Optional[str] = Depends(get_optional_user)):
+    if not user:
+        return AuthStatusOut(authenticated=False)
+    return AuthStatusOut(
+        authenticated=True,
+        username=user,
+        save_photos=storage.get_save_photos(),
+    )
+
+
+@app.get("/api/v1/admin/settings", response_model=AdminSettingsOut)
+def get_admin_settings(_: str = Depends(require_user)):
+    return AdminSettingsOut(save_photos=storage.get_save_photos())
+
+
+@app.patch("/api/v1/admin/settings", response_model=AdminSettingsOut)
+def update_admin_settings(body: AdminSettingsIn, _: str = Depends(require_user)):
+    return AdminSettingsOut(save_photos=storage.set_save_photos(body.save_photos))
+
+
+# --- Veřejné API pro rozpoznávání a mapu ---
 
 
 @app.post("/api/v1/recognize", response_model=RecognitionResponse)
-async def recognize(image: UploadFile = File(...)):
-    if image.content_type not in ("image/jpeg", "image/png", "image/webp"):
-        raise HTTPException(status_code=415, detail="Podporované formáty: JPEG, PNG, WEBP")
-
+async def recognize(
+    image: UploadFile = File(...),
+    user: Optional[str] = Depends(get_optional_user),
+):
     data = await image.read()
-    if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="Fotka je moc velká (max 10 MB)")
+    _validate_image(image, data)
 
     try:
         # YOLO je blokující výpočet -> mimo event loop, ať server mezitím odpovídá dál
@@ -158,20 +388,72 @@ async def recognize(image: UploadFile = File(...)):
     top = dets[0]
     name, cat_key = get_label(top.label)
     rnd = lambda b: [round(v, 4) for v in b] if b else None  # noqa: E731
+    cat = _category(cat_key)
+    top_box = rnd(top.box)
+    det_list = [
+        Detection(
+            label=d.label,
+            name=get_label(d.label)[0],
+            confidence=round(d.confidence, 3),
+            box=rnd(d.box),
+        )
+        for d in dets[:10]
+    ]
+
+    scan_id: Optional[int] = None
+    place_token: Optional[str] = None
+    if storage.get_save_photos():
+        try:
+            rec = await run_in_threadpool(
+                storage.save_scan,
+                image_bytes=data,
+                label=top.label,
+                name=name,
+                confidence=round(top.confidence, 3),
+                model=model.name,
+                category_key=cat.key,
+                category_name=cat.name,
+                category_bin=cat.bin,
+                category_tip=cat.tip,
+                category_color=cat.color,
+                has_places=cat.has_places,
+                box=top_box,
+                detections=[d.model_dump() for d in det_list],
+            )
+            saved_id = rec["id"]
+            place_token = storage.make_place_token(saved_id)
+            if user:
+                scan_id = saved_id
+        except Exception:
+            pass
 
     return RecognitionResponse(
         label=top.label,
         name=name,
         confidence=round(top.confidence, 3),
-        category=_category(cat_key),
-        box=rnd(top.box),
-        detections=[
-            Detection(label=d.label, name=get_label(d.label)[0],
-                      confidence=round(d.confidence, 3), box=rnd(d.box))
-            for d in dets[:10]
-        ],
+        category=cat,
+        box=top_box,
+        detections=det_list,
         model=model.name,
+        scan_id=scan_id,
+        place_token=place_token,
     )
+
+
+@app.post("/api/v1/scans/place")
+def attach_place_with_token(body: AttachPlaceIn):
+    """Dovolí appce doplnit navržené nejbližší místo k právě pořízenému skenu bez přístupu k historii."""
+    scan_id = storage.verify_place_token(body.place_token)
+    if scan_id is None:
+        raise HTTPException(status_code=403, detail="Neplatný nebo vypršelý token.")
+    rec = storage.update_scan(
+        scan_id,
+        set_nearest_place=True,
+        nearest_place=body.nearest_place.model_dump(),
+    )
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Záznam nebyl nalezen.")
+    return {"ok": True}
 
 
 @app.get("/api/v1/categories", response_model=List[CategoryOut])
@@ -193,4 +475,122 @@ def nearest_places(
         category=category,
         places=[Place(**{k: p[k] for k in Place.model_fields}) for p in found],
         source=places.source,
+    )
+
+
+# --- Chráněné API přehledu (pouze přihlášený uživatel) ---
+
+
+@app.get("/api/v1/history", response_model=HistoryListResponse)
+def list_history(
+    category: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _: str = Depends(require_user),
+):
+    if category and category not in CATEGORIES:
+        raise HTTPException(status_code=404, detail=f"Neznámá kategorie: {category}")
+    rows, total, counts = storage.list_scans(category=category, limit=limit, offset=offset)
+    return HistoryListResponse(
+        items=[_scan_out(r) for r in rows],
+        total=total,
+        counts=counts,
+        save_photos=storage.get_save_photos(),
+    )
+
+
+@app.post("/api/v1/history", response_model=ScanRecordOut, status_code=201)
+async def create_history_entry(
+    image: UploadFile = File(...),
+    payload: str = Form(...),
+    _: str = Depends(require_user),
+):
+    data = await image.read()
+    _validate_image(image, data)
+
+    try:
+        parsed = ScanCreatePayload.model_validate(json.loads(payload))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Neplatná data záznamu: {exc}")
+
+    if parsed.category_key not in CATEGORIES:
+        raise HTTPException(status_code=400, detail=f"Neznámá kategorie: {parsed.category_key}")
+    if parsed.user_category and parsed.user_category not in CATEGORIES:
+        raise HTTPException(
+            status_code=400, detail=f"Neznámá navržená kategorie: {parsed.user_category}"
+        )
+
+    cat = _category(parsed.category_key)
+    try:
+        rec = await run_in_threadpool(
+            storage.save_scan,
+            image_bytes=data,
+            label=parsed.label,
+            name=parsed.name,
+            confidence=round(parsed.confidence, 3),
+            model=parsed.model or model.name,
+            category_key=cat.key,
+            category_name=cat.name,
+            category_bin=cat.bin,
+            category_tip=cat.tip,
+            category_color=cat.color,
+            has_places=cat.has_places,
+            box=parsed.box,
+            detections=[d.model_dump() for d in parsed.detections],
+            nearest_place=parsed.nearest_place.model_dump() if parsed.nearest_place else None,
+            user_category=parsed.user_category,
+            user_note=parsed.user_note,
+        )
+    except Exception:
+        raise HTTPException(status_code=400, detail="Fotku se nepodařilo uložit")
+
+    return _scan_out(rec)
+
+
+@app.get("/api/v1/history/{scan_id}", response_model=ScanRecordOut)
+def get_history_entry(scan_id: int, _: str = Depends(require_user)):
+    rec = storage.get_scan(scan_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
+    return _scan_out(rec)
+
+
+@app.patch("/api/v1/history/{scan_id}", response_model=ScanRecordOut)
+def update_history_entry(scan_id: int, body: ScanUpdateIn, _: str = Depends(require_user)):
+    fields = body.model_fields_set
+    if "user_category" in fields and body.user_category and body.user_category not in CATEGORIES:
+        raise HTTPException(
+            status_code=400, detail=f"Neznámá navržená kategorie: {body.user_category}"
+        )
+
+    rec = storage.update_scan(
+        scan_id,
+        set_note="user_note" in fields,
+        user_note=body.user_note,
+        set_user_category="user_category" in fields,
+        user_category=body.user_category,
+        set_nearest_place="nearest_place" in fields,
+        nearest_place=body.nearest_place.model_dump() if body.nearest_place else None,
+    )
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
+    return _scan_out(rec)
+
+
+@app.delete("/api/v1/history/{scan_id}")
+def delete_history_entry(scan_id: int, _: str = Depends(require_user)):
+    if not storage.delete_scan(scan_id):
+        raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
+    return {"deleted": True, "id": scan_id}
+
+
+@app.get("/api/v1/history/{scan_id}/image")
+def get_history_image(scan_id: int, _: str = Depends(require_user)):
+    path = storage.get_image_path(scan_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Fotka nebyla nalezena")
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
     )

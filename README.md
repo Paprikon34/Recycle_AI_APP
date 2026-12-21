@@ -1,14 +1,14 @@
-# ♻️ Recycle AI
+# Recycle AI
 
 **Vyfoť odpad a umělá inteligence ti řekne, kam patří.**
 
 Projekt do soutěže **Proměň svůj kraj** (VŠB – Technická univerzita Ostrava).
 
-## 🌍 Problém
+## Problém
 
 Většina lidí ví, kam patří PET lahev. Ale co účtenka, tetrapak, zrcadlo, hrnek, baterie, úsporná žárovka, léky nebo kuchyňský olej? Právě takové věci končí v nesprávném kontejneru nejčastěji.
 
-## 💡 Řešení
+## Řešení
 
 Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 1. vyfotíš odpad,
@@ -16,27 +16,27 @@ Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
 3. appka na **mapě** ukáže **nejbližší místo**, kam to vyhodit (kontejner, sběrný dvůr, lékárna), a naviguje tě tam.
 
 ```
- 📱 app/ (Flutter)                          🖥️ server/ (Python, FastAPI)
+ app/ (Flutter)                             server/ (Python, FastAPI)
  fotka ──── POST /api/v1/recognize ──────▶  YOLO ─▶ co to je + kategorie
  poloha ─── GET  /api/v1/places ─────────▶  nejbližší místa (data z OpenStreetMap)
  mapa + navigace ◀──────── JSON ──────────
 ```
 
-## 🚧 Stav
+## Stav
 
-- ✅ Celá cesta foto → server → YOLO → kategorie → nejbližší místa na mapě.
-- ✅ Data o místech pro **Ostravu**: 1 703 kontejnerů, 27 sběrných dvorů, 88 lékáren (OpenStreetMap).
-- ✅ Vlastní model YOLO11n-cls je v `server/models/waste.pt` a server ho použije automaticky.
+- Celá cesta foto → server → YOLO → kategorie → nejbližší místa na mapě.
+- Data o místech pro **Ostravu**: 1 703 kontejnerů, 27 sběrných dvorů, 88 lékáren (OpenStreetMap).
+- Vlastní model YOLO11n-cls je v `server/models/waste.pt` a server ho použije automaticky.
   Na validační části datasetu dosáhl top-1 přesnosti 92,1 % a top-5 99,84 %.
-- ⚠️ Model rozpoznává jen šest širokých tříd: karton, sklo, kovy, papír, plast a směsný odpad.
+- **Omezení:** Model rozpoznává jen šest širokých tříd: karton, sklo, kovy, papír, plast a směsný odpad.
   Zatím nerozlišuje baterie, léky ani další specifické druhy. Trénovací postup a zdroj datasetu
   jsou v [server/training/README.md](server/training/README.md).
-- ⚠️ Ověřit pravidla třídění s OZO Ostrava (např. kam patří nápojové kartony a kovy), viz
+- **K ověření:** Ověřit pravidla třídění s OZO Ostrava (např. kam patří nápojové kartony a kovy), viz
   `server/app/waste_guide.py`.
 
-## ▶️ Spuštění
+## Spuštění
 
-> 👉 **Nejjednodušší:** stáhni projekt (zelené tlačítko **Code → Download ZIP**), rozbal ho
+> **Nejjednodušší:** stáhni projekt (zelené tlačítko **Code → Download ZIP**), rozbal ho
 > a dvakrát klikni na **„Spustit na Macu“** nebo **„Spustit na Windows“**. Vše se nainstaluje samo
 > a appka se otevře v prohlížeči. Podrobně, i s obrázkovými kroky, v **[NAVOD.md](NAVOD.md)**.
 >
@@ -112,7 +112,7 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 | Trénování AI | návod v [server/training/README.md](server/training/README.md) |
 | Aktualizovat přibalenou appku (`server/web/`) | `./tools/build_web.sh` |
 
-## 📁 Struktura
+## Struktura
 
 | Cesta | Co tam je |
 |---|---|
@@ -127,7 +127,7 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 
 Mapová data © přispěvatelé [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
 
-## 👥 Tým
+## Tým
 
 - Elen Cieslarova
 - Max Martynek

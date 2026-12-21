@@ -9,6 +9,7 @@ Thumbs.db
 .env
 *.key
 secrets/
+docker-compose.yml
 
 # --- Flutter / Dart ---
 app/.dart_tool/
@@ -27,6 +28,7 @@ app/ios/Flutter/flutter_export_environment.sh
 # --- Python server ---
 server/.venv/
 server/venv/
+server/storage/
 __pycache__/
 *.pyc
 

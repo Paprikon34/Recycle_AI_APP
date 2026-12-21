@@ -7,8 +7,9 @@ import 'result_screen.dart';
 /// Sekce Třídit: hledáček (klepnutím se otevře fotoaparát) a výběr z galerie.
 class ScanScreen extends StatefulWidget {
   final ApiService api;
+  final VoidCallback? onHistoryChanged;
 
-  const ScanScreen({super.key, required this.api});
+  const ScanScreen({super.key, required this.api, this.onHistoryChanged});
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -50,8 +51,16 @@ class _ScanScreenState extends State<ScanScreen> {
       final result = await widget.api.recognize(selected);
       if (!mounted) return;
       setState(() => _offline = false);
+      if (result.scanId != null) {
+        widget.onHistoryChanged?.call();
+      }
       await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ResultScreen(photo: selected, result: result, api: widget.api),
+        builder: (_) => ResultScreen(
+          photo: selected,
+          result: result,
+          api: widget.api,
+          onSaved: widget.onHistoryChanged,
+        ),
       ));
     } on ApiException catch (e) {
       _snack(e.message);
@@ -71,6 +80,7 @@ class _ScanScreenState extends State<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     // Při velkém písmu se obsah nevejde -> celá obrazovka se dá posouvat;
     // jinak hledáček vyplní zbylé místo.
     return SafeArea(
@@ -86,7 +96,7 @@ class _ScanScreenState extends State<ScanScreen> {
                 'Vyfoť věc, kterou chceš vyhodit. Řekneme ti, do jakého kontejneru patří '
                 'a kde je nejbližší.',
                 style: theme.textTheme.bodyLarge
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               if (_offline) ...[
                 const SizedBox(height: 12),
@@ -98,7 +108,7 @@ class _ScanScreenState extends State<ScanScreen> {
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

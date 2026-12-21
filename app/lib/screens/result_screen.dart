@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,13 +10,14 @@ import '../services/location_service.dart';
 import '../theme.dart';
 import '../widgets/places.dart';
 
-/// Výsledek: horní část má barvu kontejneru, kam věc patří; pod ní mapa
-/// a seznam nejbližších míst.
+/// Výsledek: horní část má barvu kontejneru, kam věc patří; pod ní návrh/uložení,
+/// mapa a seznam nejbližších míst.
 class ResultScreen extends StatefulWidget {
   final XFile photo;
   final RecognitionResult result;
   final ApiService api;
   final LocationService location;
+  final VoidCallback? onSaved;
 
   ResultScreen({
     super.key,
@@ -25,6 +25,7 @@ class ResultScreen extends StatefulWidget {
     required this.result,
     required this.api,
     LocationService? location,
+    this.onSaved,
   }) : location = location ?? LocationService();
 
   @override
@@ -33,16 +34,39 @@ class ResultScreen extends StatefulWidget {
 
 class _ResultScreenState extends State<ResultScreen> {
   late final Future<Uint8List> _photoBytes = widget.photo.readAsBytes();
+  late int? _scanId = widget.result.scanId;
 
   LatLng? _me;
   bool _usingFallback = false;
   PlacesResult? _places;
   String? _placesError;
 
+  List<WasteCategory> _allCategories = const [];
+  String? _suggestedCategory;
+  final _noteCtrl = TextEditingController();
+  bool _saving = false;
+  bool _noteSaved = false;
+
   @override
   void initState() {
     super.initState();
     if (widget.result.category.hasPlaces) _loadPlaces();
+    if (widget.api.isLoggedIn) _loadCategories();
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCategories() async {
+    try {
+      final cats = await widget.api.categories();
+      if (mounted) setState(() => _allCategories = cats);
+    } catch (_) {
+      // nepovinné – když server neodpoví, formulář funguje i bez seznamu kategorií
+    }
   }
 
   Future<void> _loadPlaces() async {
@@ -60,13 +84,75 @@ class _ResultScreenState extends State<ResultScreen> {
         lat: me.latitude,
         lon: me.longitude,
       );
-      if (mounted) setState(() => _places = res);
+      if (!mounted) return;
+      setState(() => _places = res);
+      // Pokud byl sken uložen na serveru, doplníme k němu navržené nejbližší místo.
+      if (res.places.isNotEmpty) {
+        if (widget.result.placeToken != null) {
+          try {
+            await widget.api.attachPlaceWithToken(widget.result.placeToken!, res.places.first);
+            widget.onSaved?.call();
+          } catch (_) {}
+        } else if (widget.api.isLoggedIn && _scanId != null) {
+          try {
+            await widget.api.updateHistory(_scanId!, nearestPlace: res.places.first);
+            widget.onSaved?.call();
+          } catch (_) {}
+        }
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _placesError =
             e is ApiException ? e.message : 'Místa se nepodařilo načíst. Zkontroluj připojení.');
       }
     }
+  }
+
+  Future<void> _saveOrUpdate() async {
+    setState(() => _saving = true);
+    final nearest = _places?.places.isNotEmpty == true ? _places!.places.first : null;
+    try {
+      if (_scanId == null) {
+        final saved = await widget.api.saveHistory(
+          photo: widget.photo,
+          result: widget.result,
+          nearestPlace: nearest,
+          userCategory: _suggestedCategory,
+          userNote: _noteCtrl.text,
+        );
+        if (!mounted) return;
+        setState(() {
+          _scanId = saved.id;
+          _noteSaved = true;
+        });
+        widget.onSaved?.call();
+        _snack('Obal a návrh byly uloženy do přehledu.');
+      } else {
+        await widget.api.updateHistory(
+          _scanId!,
+          nearestPlace: nearest,
+          userCategory: _suggestedCategory,
+          userNote: _noteCtrl.text,
+          includeUserCategory: true,
+          includeUserNote: true,
+        );
+        if (!mounted) return;
+        setState(() => _noteSaved = true);
+        widget.onSaved?.call();
+        _snack('Návrh a poznámka byly uloženy do přehledu.');
+      }
+    } on ApiException catch (e) {
+      _snack(e.message);
+    } catch (_) {
+      _snack('Nepodařilo se uložit záznam na server.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -87,8 +173,31 @@ class _ResultScreenState extends State<ResultScreen> {
         padding: EdgeInsets.zero,
         children: [
           _Header(result: widget.result, photoBytes: _photoBytes),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
+          if (cat.tip.isNotEmpty) ...[
+            _TipCard(cat: cat),
+            const SizedBox(height: 16),
+          ],
           if (cat.hasPlaces) ..._placesSection(context) else _noPlacesNeeded(context),
+          if (widget.api.isLoggedIn) ...[
+            const SizedBox(height: 20),
+            _SaveAndFeedbackCard(
+              saved: _scanId != null,
+              noteSaved: _noteSaved,
+              saving: _saving,
+              categories: _allCategories,
+              selectedCategory: _suggestedCategory,
+              noteController: _noteCtrl,
+              onCategoryChanged: (v) => setState(() {
+                _suggestedCategory = v;
+                _noteSaved = false;
+              }),
+              onNoteChanged: (_) {
+                if (_noteSaved) setState(() => _noteSaved = false);
+              },
+              onSave: _saveOrUpdate,
+            ),
+          ],
           const SizedBox(height: 24),
         ],
       ),
@@ -164,7 +273,7 @@ class _ResultScreenState extends State<ResultScreen> {
 
     final notes = [
       if (_usingFallback) 'Polohu se nepodařilo zjistit, vzdálenosti jsou od středu Ostravy.',
-      if (data.places.first.distanceM > 30000) 'Místa máme zatím jen pro Ostravu.',
+      if (data.places.first.distanceM > 30000) 'Místa máme zatím pro Moravskoslezský kraj.',
     ];
     return [
       title,
@@ -206,6 +315,176 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
       ),
     ];
+  }
+}
+
+/// Praktická rada, jak a kam odpad vyhodit.
+class _TipCard extends StatelessWidget {
+  final WasteCategory cat;
+
+  const _TipCard({required this.cat});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: cat.color.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.info_outline, color: scheme.onSurface, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Kam a jak vyhodit', style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(cat.tip, style: theme.textTheme.bodyMedium),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Karta pro uložení nafoceného obalu a případné doplnění návrhu či poznámky.
+class _SaveAndFeedbackCard extends StatelessWidget {
+  final bool saved;
+  final bool noteSaved;
+  final bool saving;
+  final List<WasteCategory> categories;
+  final String? selectedCategory;
+  final TextEditingController noteController;
+  final ValueChanged<String?> onCategoryChanged;
+  final ValueChanged<String> onNoteChanged;
+  final VoidCallback onSave;
+
+  const _SaveAndFeedbackCard({
+    required this.saved,
+    required this.noteSaved,
+    required this.saving,
+    required this.categories,
+    required this.selectedCategory,
+    required this.noteController,
+    required this.onCategoryChanged,
+    required this.onNoteChanged,
+    required this.onSave,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    saved ? Icons.check_circle : Icons.bookmark_add_outlined,
+                    color: saved ? const Color(0xFF2E9D5B) : scheme.primary,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      saved ? 'Uloženo v přehledu' : 'Uložit obal do přehledu',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                saved
+                    ? 'Fotka a rozhodnutí programu jsou uložené. Můžeš přidat poznámku nebo navrhnout jiný kontejner.'
+                    : 'Ulož fotku obalu spolu s rozhodnutím AI, aby bylo vidět, jak program třídil.',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              if (categories.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  initialValue: selectedCategory,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Návrh jiného kontejneru (nepovinné)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Souhlasím s rozhodnutím AI'),
+                    ),
+                    for (final c in categories)
+                      DropdownMenuItem<String?>(
+                        value: c.key,
+                        child: Text('${c.name} – ${c.bin}', overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: saving ? null : onCategoryChanged,
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteController,
+                onChanged: onNoteChanged,
+                maxLines: 2,
+                maxLength: 500,
+                decoration: InputDecoration(
+                  labelText: 'Poznámka / informace k obalu (nepovinné)',
+                  hintText: 'Např. obal od jogurtu, kombinovaný materiál…',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: saving ? null : onSave,
+                icon: saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(saved ? Icons.edit_note : Icons.save_outlined),
+                label: Text(
+                  saved
+                      ? (noteSaved ? 'Návrh uložen ✓' : 'Uložit poznámku / návrh')
+                      : 'Uložit do přehledu',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
