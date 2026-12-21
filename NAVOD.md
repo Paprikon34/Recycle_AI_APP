@@ -272,7 +272,7 @@ cd $HOME\Documents\Recycle_AI_APP\server
 ```
 
 **Co se stane:**
-- Poprvé se sám stáhne AI model (asi 5 MB), uvidíš `Downloading … yolo11n.pt`.
+- Poprvé se automaticky stáhne výchozí AI model **ViT (`ViT-B-16-SigLIP2-384`, ~1,5 GB)** – pár desítek sekund to potrvá a pak zůstane uložený v cache. *(Pokud chceš lehčí start jen s lokálním YOLO modelem z repozitáře, spusť server s proměnnou `MODEL_BACKEND=yolo`.)*
 - Na Macu se může objevit varování `NotOpenSSLWarning`. **Nevadí**, ignoruj ho.
 - **Máš vidět** řádek `Uvicorn running on http://0.0.0.0:8000` a pod ním `Application startup complete.`
 - Pokud se objeví okno **„Přijímat příchozí připojení?“** (Mac) nebo **„Brána Windows Defender Firewall…“** (Windows),
@@ -309,15 +309,13 @@ Sestavení trvá 1–3 minuty. **Máš vidět** na konci `✓ Built build/web`.
 **Otevři appku:** v prohlížeči (Chrome, Safari, Edge…) otevři **http://localhost:8000/app/**
 
 #### Jak appku vyzkoušet
-1. Dole je menu: **Třídit**, **Mapa**, **SWAP**, **Nastavení**.
+1. Dole je menu: **Třídit**, **Mapa**, **Přehled**, **SWAP**, **Nastavení**.
 2. V **Třídit** klikni na **Vyfotit** a vyber fotku z počítače (v prohlížeči se místo fotoaparátu vybírá soubor).
-3. Ukáže se, co na fotce je, do jakého kontejneru to patří a mapa s nejbližšími místy.
+3. Ukáže se, co na fotce je, do jakého kontejneru to patří, použitý AI model (`Model: ViT` nebo `Model: YOLO`) a mapa s nejbližšími místy.
    Když se prohlížeč zeptá na **polohu**, klikni **Povolit**. Když ji nepovolíš, místa se hledají od středu Ostravy.
-4. V **Nastavení** uvidíš, jestli je appka připojená k serveru (zelená tečka = Připojeno).
+4. V **Nastavení** uvidíš, jestli je appka připojená k serveru (zelená tečka = Připojeno), a můžeš přepínat **Model pro rozpoznávání (ViT / YOLO)**. Přihlášený administrátor může navíc v **Přehledu** (i na `/prehled`) kliknutím na **🎓 Doučit ViT** okamžitě doučovat model na konkrétních českých obalech.
 
-> **Zatím to nejlíp pozná:** lahev, hrnek, telefon, notebook, ovoce. AI ještě není natrénovaná
-> na odpad, takže baterii nebo účtenku zatím nepozná (návod na trénování:
-> [server/training/README.md](server/training/README.md)).
+> **Rozpoznávání:** Výchozí model **ViT (SigLIP 2)** rozpoznává všech 14 kategorií odpadu (plast, papír, sklo, kovy, nápojové kartony, bio, textil, elektro, baterie, zářivky, olej, léky, sběrný dvůr, směsný). Více viz [SROVNANI_MODELU.md](SROVNANI_MODELU.md) a [DOUCOVANI_AI.md](DOUCOVANI_AI.md).
 
 > **Změnil jsi něco v kódu appky?** Zopakuj `flutter build web --base-href /app/` a obnov stránku v prohlížeči.
 

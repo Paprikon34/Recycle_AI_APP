@@ -8,12 +8,13 @@ Podrobné výsledky reálného benchmarku obou modelů viz [SROVNANI_MODELU.md](
 
 ## 1. Současný stav v aplikaci
 
-- **Dva přepínatelné lokální modely** (`server/app/model.py`):
-  - **ViT (`ViT-B-16-SigLIP2-384`, výchozí):** zero-shot Vision Transformer přes `open_clip`; pokrývá všech **14 kategorií** z `server/app/waste_guide.py` (~1 s / fotka na CPU, přesnost 86,7 % na testovacích fotkách).
+- **Dva přepínatelné lokální modely** (`server/app/model.py`, přepínatelné v Nastavení `/app/`, v `/prehled` i v `/test` bez restartu serveru):
+  - **ViT (`ViT-B-16-SigLIP2-384`, výchozí):** zero-shot Vision Transformer přes `open_clip` + podpora okamžitého few-shot doučování přes schválené embeddingy; pokrývá všech **14 kategorií** z `server/app/waste_guide.py` (~1 s / fotka na CPU, přesnost 86,7 % v základním zero-shot režimu).
   - **YOLO (`server/models/waste.pt`, volitelný):** `YOLO11n-cls` dotrénovaný na 6 širokých třídách (*Waste Classification Harmonized Dataset*, ~0,1 s / fotka na CPU, přesnost 46,7 % na testovacích fotkách).
-- **Sběr zpětné vazby:**
+- **Sběr zpětné vazby a aktivní doučování ViT:**
   - Fotky, použitý model a rozhodnutí AI se ukládají do `server/storage/history.db` a `server/storage/uploads/`.
   - Uživatel i přihlášený `admin` mohou v `/app/` nebo `/prehled` u každého obalu navrhnout správnou kategorii (`user_category`) a doplnit poznámku (`user_note`).
+  - **Nasazené doučování ViT:** přihlášený `admin` má v `/prehled` i v detailu záznamu v `/app/` tlačítko **🎓 Doučit ViT**, které spočítá SigLIP 2 embedding dané fotky, uloží ho do tabulky `vit_examples` v `history.db` a ihned ho začne používat při rozpoznávání nových fotek (bez restartu serveru).
   - V repozitáři jsou připravené trénovací skripty pro YOLO: `server/training/prepare_dataset.py` a `server/training/train.py` (podrobnosti v `server/training/README.md`).
 
 ---
@@ -28,13 +29,14 @@ U modelu ViT je zásadní výhodou, že už při běžné inferenci vytváří k
 - **Princip:** Úprava nebo rozšíření anglických popisů v `VIT_PROMPTS` v `server/app/model.py` (např. doplnění specifických českých/evropských obalů, které model plete – obal od másla, hliníková potravinářská tuba apod.).
 - **Výhody / limity:** Okamžitý efekt bez spotřeby RAM či času; neřeší ale přesně konkrétní lokální značky, pokud nemají obecně popsatelný vzhled.
 
-### 2.2 Paměť schválených fotek přes embeddingy (few-shot / k-NN / Tip-Adapter) ⭐ *doporučeno jako první krok*
+### 2.2 Paměť schválených fotek přes embeddingy (few-shot / Tip-Adapter) ✅ *již implementováno v aplikaci*
 - **Potřeba dat:** stačí **1–5 schválených fotek** na konkrétní obal / kategorii
 - **Hardware:** běží **přímo na produkčním VPS bez GPU** (výpočet v milisekundách)
-- **Princip:**
-  - Z každé fotky, kterou přihlášený `admin` v `/prehled` potvrdí nebo opraví (`user_category`), uloží server její normalizovaný SigLIP 2 embedding do SQLite.
-  - Při rozpoznávání nové fotky se zkombinuje zero-shot skóre z textových promptů s kosinovou podobností k nejbližším schváleným příkladům.
-- **Výhody:** Okamžité doučení bez přetrénování a bez rizika katastrofického zapomínání – jakmile admin schválí např. 2–3 fotky obalu od másla nebo hliníkové tuby (`41 ALU`), ViT podobné obaly pozná ihned.
+- **Jak to funguje v kódu (`server/app/model.py`, `storage.py`, `main.py`):**
+  - Přihlášený `admin` v `/prehled` (nebo v detailu záznamu v `/app/`) klikne na **🎓 Doučit ViT** a vybere přesný štítek z `LABELS` (dialog ho automaticky předvyplní podle `user_category` nebo původní detekce).
+  - Endpoint `POST /api/v1/admin/vit-examples/{scan_id}` spočítá normalizovaný `float32` SigLIP 2 embedding fotky, uloží ho do tabulky `vit_examples` v `history.db` a přenačte paměť v `WasteModel` (odebrání přes `DELETE /api/v1/admin/vit-examples/{scan_id}`).
+  - Při rozpoznávání nové fotky se k zero-shot logitu příslušného štítku přičte afinitní boost `18.0 * exp(-8.0 * (1 - sim))` pouze tehdy, pokud je kosinová podobnost se schváleným příkladem `sim >= 0.62`. Nepodobné fotky dostanou boost `0`, takže nedochází ke zkreslení ostatních tříd.
+- **Ověřený efekt na reálných fotkách:** schválením obalu od másla (`#13` → `trash`) a hliníkové tuby Tatra (`#3` → `metal_can`) se oba případy okamžitě opravily na 100 % jistotu, zatímco nepodobné fotky (sklenice `#14`, USB kabel `#15`) zůstaly zcela nedotčeny.
 
 ### 2.3 Linear Probe (lehký klasifikátor nad zmrazeným ViT)
 - **Potřeba dat:** cca **30–100 schválených fotek na třídu**
@@ -83,15 +85,18 @@ YOLO nemá zero-shot porozumění ani textové prompty – rozpoznává pouze t�
 
 ---
 
-## 5. Doporučené rozšíření aplikace pro pohodlné doučování
+## 5. Stav nástrojů pro doučování v aplikaci
 
-1. **Moderace a schvalování adminem v `/prehled`**
-   - Veřejní uživatelé mohou občas zvolit špatnou kategorii omylem nebo schválně.
-   - Do doučování (embeddingy pro ViT i export pro YOLO) by proto měly vstupovat jen záznamy, které přihlášený `admin` v `/prehled` zkontroluje a označí tlačítkem **„Schválit pro trénink“** s přesným štítkem z `LABELS` (`server/app/waste_guide.py`).
-2. **Okamžité doučování ViT na serveru**
-   - Při schválení záznamu v `/prehled` se uloží jeho SigLIP 2 embedding a začne okamžitě zpřesňovat rozpoznávání nových fotek (české obaly jako máslo, tuby, tetrapaky, účtenky).
-3. **Export datasetu (.zip) a výměna `waste.pt` pro YOLO**
-   - Tlačítko **„Stáhnout schválený dataset (.zip)“** v `/prehled` vyexportuje schválené fotky přímo do složek podle `LABELS`:
+### Hotovo a nasazeno
+1. **Moderace a okamžité doučování ViT v `/prehled` i `/app/`**
+   - Tlačítko **🎓 Doučit ViT** u každého záznamu (pouze pro přihlášeného admina) s výběrem štítku z `GET /api/v1/labels`, zobrazením zeleného štítku `🎓 Doučeno ViT` a počtem doučených příkladů v hlavičce (`/api/v1/health`, `/api/v1/history`).
+   - Možnost štítek kdykoli upravit nebo fotku z paměti doučování odebrat (`DELETE /api/v1/admin/vit-examples/{scan_id}`); při smazání záznamu se embedding smaže automaticky.
+2. **Přepínání modelů ViT / YOLO za běhu**
+   - V Nastavení (`/app/`), v `/prehled` i v `/test` lze přepínat mezi **ViT** a **YOLO** bez restartu serveru a porovnávat jejich chování.
+
+### Možná budoucí rozšíření (zejména pro YOLO)
+1. **Export schváleného datasetu (`.zip`) z `/prehled`**
+   - Tlačítko **„Stáhnout schválený dataset (.zip)“**, které vyexportuje schválené fotky přímo do složek podle `LABELS`:
      ```text
      dataset_export/
        plastic/
@@ -101,7 +106,8 @@ YOLO nemá zero-shot porozumění ani textové prompty – rozpoznává pouze t�
        receipt/
        ...
      ```
-   - Volitelně lze přidat i nahrání nového `waste.pt` přes `/prehled` (se zálohou předchozí verze a přenačtením bez SSH).
+2. **Nahrání nového `waste.pt` přímo přes `/prehled`**
+   - Umožnilo by po přetrénování YOLO v Google Colab nahrát nový soubor modelu se zálohou předchozí verze a přenačtením bez SSH.
 
 ---
 

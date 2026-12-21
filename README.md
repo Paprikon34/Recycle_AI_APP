@@ -10,24 +10,26 @@ Většina lidí ví, kam patří PET lahev. Ale co účtenka, tetrapak, zrcadlo,
 
 ## Řešení
 
-Nativní mobilní aplikace (Android + iOS, Flutter – žádný web wrapper):
-1. vyfotíš odpad,
-2. AI model **YOLO** na serveru pozná, co to je, a určí, kam to patří (plast, sklo, baterie, léky…),
+Nativní mobilní i webová aplikace (Android, iOS, Web – Flutter):
+1. vyfotíš odpad (nebo vybereš fotku z galerie),
+2. lokální AI model **ViT (SigLIP 2)** – s možností přepnutí na **YOLO** – na serveru pozná, co to je, a určí, kam to patří (všech 14 kategorií: plast, papír, sklo, kovy, nápojové kartony, bio, textil, elektro, baterie, zářivky, olej, léky, sběrný dvůr, směsný),
 3. appka na **mapě** ukáže **nejbližší místo**, kam to vyhodit (kontejner, sběrný dvůr, lékárna), a naviguje tě tam.
 
 ```
  app/ (Flutter)                             server/ (Python, FastAPI)
- fotka ──── POST /api/v1/recognize ──────▶  YOLO ─▶ co to je + kategorie
+ fotka ──── POST /api/v1/recognize ──────▶  ViT (SigLIP 2) / YOLO ─▶ co to je + kategorie
  poloha ─── GET  /api/v1/places ─────────▶  nejbližší místa (data z OpenStreetMap)
  mapa + navigace ◀──────── JSON ──────────
 ```
 
 ## Stav
 
-- Celá cesta foto → server → AI model (**ViT / SigLIP 2** jako výchozí, volitelně **YOLO**) → kategorie → nejbližší místa na mapě.
-- Data o místech pro **Ostravu**: 1 703 kontejnerů, 27 sběrných dvorů, 88 lékáren (OpenStreetMap).
+- Celá cesta foto → server → lokální AI model (**ViT / SigLIP 2** jako výchozí, přepínatelný na **YOLO** bez restartu) → kategorie + návod → nejbližší místa na mapě.
+- Data o místech pro **Moravskoslezský kraj**: **4 264 míst** z OpenStreetMap (kontejnery, sběrné dvory, lékárny) + dynamické dočítání okolí přes Overpass API.
 - **Výchozí model:** `ViT-B-16-SigLIP2-384` (`MODEL_BACKEND=vit`) – zero-shot rozpoznává všech 14 kategorií z `server/app/waste_guide.py` a na reálných fotkách z aplikace dosáhl přesnosti **86,7 %** (13/15) oproti **46,7 %** (7/15) původního `YOLO11n-cls`. Podrobný benchmark a srovnání s OpenCLIP a Qwen3-VL-2B viz **[SROVNANI_MODELU.md](SROVNANI_MODELU.md)**.
-- Původní model `YOLO11n-cls` (`server/models/waste.pt`) zůstává v repozitáři jako volitelný záložní backend (`MODEL_BACKEND=yolo`). Trénovací postup a zdroj datasetu jsou v [server/training/README.md](server/training/README.md).
+- **Přepínání modelu v aplikaci:** v **Nastavení** (`/app/`), na přehledu `/prehled` i v `/test` lze za běhu přepínat mezi modely **ViT** a **YOLO**. Každý záznam v přehledu i na obrazovce výsledku nese štítek použitého modelu (`Model: ViT` / `Model: YOLO`).
+- **Okamžité doučování modelu ViT:** přihlášený administrátor může v `/prehled` i v detailu záznamu v `/app/` kliknout na **🎓 Doučit ViT** – server uloží SigLIP 2 embedding schválené fotky do SQLite (`vit_examples`) a ViT začne podobné obaly rozpoznávat okamžitě bez přetrénování. Podrobnosti a další možnosti trénování obou modelů viz **[DOUCOVANI_AI.md](DOUCOVANI_AI.md)**.
+- Původní model `YOLO11n-cls` (`server/models/waste.pt`) zůstává v repozitáři jako volitelný rychlý backend (`MODEL_BACKEND=yolo`). Trénovací postup a zdroj datasetu jsou v [server/training/README.md](server/training/README.md).
 - **K ověření:** Ověřit pravidla třídění s OZO Ostrava (např. kam patří nápojové kartony a kovy), viz
   `server/app/waste_guide.py`.
 
@@ -62,7 +64,7 @@ cd server
 > **Windows:** místo `.venv/bin/` piš `.venv\Scripts\`, např. `.venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 > Místo `python3` je `python`.
 
-Pokud chybí `server/models/waste.pt`, při prvním spuštění se stáhne výchozí model `yolo11n.pt`.
+Při prvním spuštění s výchozím backendem `MODEL_BACKEND=vit` se automaticky stáhnou váhy modelu `ViT-B-16-SigLIP2-384` (~1,5 GB, ukládají se do cache `HF_HOME`). Pro lehčí spuštění jen s YOLO lze nastavit `MODEL_BACKEND=yolo` (použije `server/models/waste.pt`, případně stáhne `yolo11n.pt`).
 Server běží, dokud okno terminálu nezavřeš (zastavení: `Ctrl+C`).
 
 ### 2a. Vyzkoušet appku na počítači (nejrychlejší)
@@ -103,24 +105,32 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 | Co | Příkaz |
 |---|---|
 | Kontrola kódu a testy appky (bez telefonu) | `cd app && flutter analyze && flutter test` |
-| Server s vlastním natrénovaným modelem | `MODEL_PATH=models/waste.pt .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000` |
+| Server s výchozím modelem ViT (SigLIP 2) | `MODEL_BACKEND=vit .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000` |
+| Server s výchozím modelem YOLO (`waste.pt`) | `MODEL_BACKEND=yolo MODEL_PATH=models/waste.pt .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000` |
+| Spuštění v produkci (Docker Compose) | `docker compose up -d --build` |
 | Aktualizace míst z OpenStreetMap (občas) | `cd server && .venv/bin/python data/import_osm.py` |
-| Dokumentace API | http://localhost:8000/docs |
-| Trénování AI | návod v [server/training/README.md](server/training/README.md) |
+| Dokumentace API (Swagger) | http://localhost:8000/docs |
+| Webový přehled a správa (přihlášení) | http://localhost:8000/prehled |
+| Srovnávací analýza lokálních AI modelů | [SROVNANI_MODELU.md](SROVNANI_MODELU.md) |
+| Doučování ViT a trénování YOLO | [DOUCOVANI_AI.md](DOUCOVANI_AI.md), [server/training/README.md](server/training/README.md) |
 | Aktualizovat přibalenou appku (`server/web/`) | `./tools/build_web.sh` |
 
 ## Struktura
 
 | Cesta | Co tam je |
 |---|---|
-| `app/lib/screens/` | obrazovky: úvod (vyfotit/galerie), výsledek s mapou |
-| `app/lib/services/` | komunikace se serverem, poloha |
-| `server/app/main.py` | API endpointy |
-| `server/app/model.py` | načtení YOLO (sem sáhnout při výměně modelu) |
-| `server/app/waste_guide.py` | co je to za odpad → kategorie → jaké kontejnery to berou |
-| `server/app/places.py` | hledání nejbližšího místa |
+| `app/lib/screens/` | obrazovky: Třídit, Výsledek s mapou, Mapa, Přehled (vč. doučování ViT), SWAP, Nastavení (vč. výběru modelu) |
+| `app/lib/services/` | komunikace se serverem (`ApiService`), GPS poloha (`LocationService`) |
+| `server/app/main.py` | FastAPI endpointy (rozpoznávání, mapa, autentizace, správa modelu a ViT doučování) |
+| `server/app/model.py` | správa modelů **ViT (SigLIP 2)** + **YOLO** a few-shot embeddingy (Tip-Adapter) |
+| `server/app/storage.py` | SQLite databáze (`history.db` – skeny, uživatelé, nastavení, `vit_examples`) a ukládání fotek |
+| `server/app/static/` | webový přehled `/prehled` (`history.html`) a testovací stránka `/test` (`test.html`) |
+| `server/app/waste_guide.py` | 20 štítků (`LABELS`) → 14 kategorií (`CATEGORIES`) → kontejnery, rady a OSM tagy |
+| `server/app/places.py` | hledání nejbližšího místa (lokální data + Overpass cache) |
 | `server/data/` | místa z OpenStreetMap + skript na jejich stažení |
-| `server/training/` | příprava fotek a trénování vlastního modelu |
+| `server/training/` | příprava fotek a trénování vlastního YOLO modelu |
+| `SROVNANI_MODELU.md` | benchmark YOLO vs. SigLIP 2 (ViT) vs. OpenCLIP vs. Qwen3-VL-2B na reálných fotkách |
+| `DOUCOVANI_AI.md` | postup okamžitého doučování ViT i dotrénování YOLO |
 
 Mapová data © přispěvatelé [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
 

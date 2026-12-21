@@ -18,6 +18,9 @@ class ScanRecord {
   final Place? nearestPlace;
   final WasteCategory? userCategory;
   final String? userNote;
+  final bool vitApproved;
+  final String? vitLabel;
+  final String? vitLabelName;
 
   ScanRecord({
     required this.id,
@@ -33,6 +36,9 @@ class ScanRecord {
     this.nearestPlace,
     this.userCategory,
     this.userNote,
+    this.vitApproved = false,
+    this.vitLabel,
+    this.vitLabelName,
   });
 
   factory ScanRecord.fromJson(Map<String, dynamic> json) {
@@ -57,8 +63,35 @@ class ScanRecord {
           ? WasteCategory.fromJson(json['user_category'] as Map<String, dynamic>)
           : null,
       userNote: json['user_note'] as String?,
+      vitApproved: json['vit_approved'] == true,
+      vitLabel: json['vit_label'] as String?,
+      vitLabelName: json['vit_label_name'] as String?,
     );
   }
+}
+
+class WasteLabel {
+  final String key;
+  final String name;
+  final String categoryKey;
+  final String categoryName;
+  final String bin;
+
+  const WasteLabel({
+    required this.key,
+    required this.name,
+    required this.categoryKey,
+    required this.categoryName,
+    required this.bin,
+  });
+
+  factory WasteLabel.fromJson(Map<String, dynamic> json) => WasteLabel(
+        key: json['key'] as String,
+        name: json['name'] as String,
+        categoryKey: json['category_key'] as String,
+        categoryName: json['category_name'] as String,
+        bin: json['bin'] as String,
+      );
 }
 
 class HistoryPage {
@@ -66,12 +99,14 @@ class HistoryPage {
   final int total;
   final Map<String, int> counts;
   final String scope;
+  final int vitExamplesCount;
 
   HistoryPage({
     required this.items,
     required this.total,
     required this.counts,
     this.scope = 'own',
+    this.vitExamplesCount = 0,
   });
 
   factory HistoryPage.fromJson(Map<String, dynamic> json) {
@@ -83,6 +118,7 @@ class HistoryPage {
       total: (json['total'] as num?)?.toInt() ?? 0,
       counts: rawCounts.map((k, v) => MapEntry(k, (v as num).toInt())),
       scope: json['scope'] as String? ?? 'own',
+      vitExamplesCount: (json['vit_examples_count'] as num?)?.toInt() ?? 0,
     );
   }
 

@@ -136,6 +136,19 @@ class ScanStorage:
             conn.execute(
                 "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('save_photos', '1')"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS vit_examples (
+                    scan_id INTEGER PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    embedding BLOB NOT NULL,
+                    dim INTEGER NOT NULL,
+                    model_name TEXT NOT NULL,
+                    approved_by TEXT NOT NULL,
+                    approved_at TEXT NOT NULL
+                )
+                """
+            )
 
     def _load_or_create_secret(self) -> bytes:
         env_secret = os.getenv("SESSION_SECRET")
@@ -424,19 +437,43 @@ class ScanStorage:
             )
 
         with self._lock, self._connect() as conn:
-            existing = conn.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
+            existing = conn.execute(
+                """
+                SELECT s.*, ve.label AS vit_label, ve.approved_at AS vit_approved_at
+                FROM scans s
+                LEFT JOIN vit_examples ve ON ve.scan_id = s.id
+                WHERE s.id = ?
+                """,
+                (scan_id,),
+            ).fetchone()
             if existing is None:
                 return None
             if updates:
                 params.append(scan_id)
                 conn.execute(f"UPDATE scans SET {', '.join(updates)} WHERE id = ?", params)
-                existing = conn.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
+                existing = conn.execute(
+                    """
+                    SELECT s.*, ve.label AS vit_label, ve.approved_at AS vit_approved_at
+                    FROM scans s
+                    LEFT JOIN vit_examples ve ON ve.scan_id = s.id
+                    WHERE s.id = ?
+                    """,
+                    (scan_id,),
+                ).fetchone()
 
         return self._row_to_dict(existing)
 
     def get_scan(self, scan_id: int) -> Optional[Dict[str, Any]]:
         with self._lock, self._connect() as conn:
-            row = conn.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
+            row = conn.execute(
+                """
+                SELECT s.*, ve.label AS vit_label, ve.approved_at AS vit_approved_at
+                FROM scans s
+                LEFT JOIN vit_examples ve ON ve.scan_id = s.id
+                WHERE s.id = ?
+                """,
+                (scan_id,),
+            ).fetchone()
         return self._row_to_dict(row) if row is not None else None
 
     def get_image_path(self, scan_id: int) -> Optional[Path]:
@@ -466,10 +503,10 @@ class ScanStorage:
         where_parts: List[str] = []
         params: List[Any] = []
         if only_visitor:
-            where_parts.append("visitor_id = ?")
+            where_parts.append("s.visitor_id = ?")
             params.append(visitor_id)
         if category:
-            where_parts.append("category_key = ?")
+            where_parts.append("s.category_key = ?")
             params.append(category)
 
         where_sql = f" WHERE {' AND '.join(where_parts)}" if where_parts else ""
@@ -479,12 +516,18 @@ class ScanStorage:
 
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                f"SELECT * FROM scans{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
+                f"""
+                SELECT s.*, ve.label AS vit_label, ve.approved_at AS vit_approved_at
+                FROM scans s
+                LEFT JOIN vit_examples ve ON ve.scan_id = s.id
+                {where_sql}
+                ORDER BY s.id DESC LIMIT ? OFFSET ?
+                """,
                 [*params, limit, offset],
             ).fetchall()
             total = int(
                 conn.execute(
-                    f"SELECT COUNT(*) FROM scans{where_sql}",
+                    f"SELECT COUNT(*) FROM scans s{where_sql}",
                     params,
                 ).fetchone()[0]
             )
@@ -503,6 +546,7 @@ class ScanStorage:
             ).fetchone()
             if row is None:
                 return False
+            conn.execute("DELETE FROM vit_examples WHERE scan_id = ?", (scan_id,))
             conn.execute("DELETE FROM scans WHERE id = ?", (scan_id,))
             filename = row["image_filename"]
 
@@ -514,12 +558,73 @@ class ScanStorage:
             pass
         return True
 
+    # --- Schválené příklady pro okamžité doučování ViT (embeddingy) ---
+
+    def upsert_vit_example(
+        self,
+        *,
+        scan_id: int,
+        label: str,
+        embedding: bytes,
+        dim: int,
+        model_name: str,
+        approved_by: str,
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO vit_examples (scan_id, label, embedding, dim, model_name, approved_by, approved_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(scan_id) DO UPDATE SET
+                    label = excluded.label,
+                    embedding = excluded.embedding,
+                    dim = excluded.dim,
+                    model_name = excluded.model_name,
+                    approved_by = excluded.approved_by,
+                    approved_at = excluded.approved_at
+                """,
+                (scan_id, label, embedding, dim, model_name, approved_by, now),
+            )
+
+    def delete_vit_example(self, scan_id: int) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM vit_examples WHERE scan_id = ?", (scan_id,))
+            return cur.rowcount > 0
+
+    def list_vit_examples(self, model_name: Optional[str] = None) -> List[Tuple[int, str, bytes, int]]:
+        with self._lock, self._connect() as conn:
+            if model_name:
+                rows = conn.execute(
+                    "SELECT scan_id, label, embedding, dim FROM vit_examples WHERE model_name = ? ORDER BY scan_id ASC",
+                    (model_name,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT scan_id, label, embedding, dim FROM vit_examples ORDER BY scan_id ASC"
+                ).fetchall()
+        return [(int(r["scan_id"]), str(r["label"]), bytes(r["embedding"]), int(r["dim"])) for r in rows]
+
+    def count_vit_examples(self, model_name: Optional[str] = None) -> int:
+        with self._lock, self._connect() as conn:
+            if model_name:
+                return int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM vit_examples WHERE model_name = ?",
+                        (model_name,),
+                    ).fetchone()[0]
+                )
+            return int(conn.execute("SELECT COUNT(*) FROM vit_examples").fetchone()[0])
+
     def count(self) -> int:
         with self._lock, self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0])
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        keys = set(row.keys())
+        vit_label = row["vit_label"] if "vit_label" in keys else None
+        vit_approved_at = row["vit_approved_at"] if "vit_approved_at" in keys else None
         return {
             "id": int(row["id"]),
             "created_at": row["created_at"],
@@ -542,4 +647,7 @@ class ScanStorage:
             "user_category": row["user_category"],
             "user_note": row["user_note"],
             "visitor_id": row["visitor_id"],
+            "vit_approved": bool(vit_label),
+            "vit_label": vit_label,
+            "vit_approved_at": vit_approved_at,
         }

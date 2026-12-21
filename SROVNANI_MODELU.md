@@ -74,7 +74,7 @@ Všechny modely byly měřeny sekvenčně na stejném CPU (4 vlákna), bez vzáj
    - S českým promptem 2B model silně halucinoval (40 %). S anglickým promptem sice předměty slovně dobře popsal, ale při mapování na 14 tříd dělal časté logické chyby (60 % – např. dózu Orbit a sáček tyčinek zařadil do `papir`, kelímek krému do `kartony`) a byl zhruba **7× pomalejší** (~7,4 s/fotka). Větší VLM (4B–7B) už by na 4 CPU jádrech narážely na limity rychlosti i RAM.
 3. **Proč nebyl zvolen klasický OpenCLIP `ViT-B-32`:**
    - Přestože je velmi rychlý (0,2 s), na moderních obalech dosáhl jen 53,3 % (zaměnil např. plechovku Birell, lahev pracího gelu za baterie/olej a sáčky za karton/směsný).
-4. **Zpětná kompatibilita a značení v aplikaci:**
+4. **Zpětná kompatibilita, přepínání modelů a okamžité doučování:**
    - Původní záznamy v `server/storage/history.db` zůstaly zachovány beze změny a na webu (`/prehled` i `/app/`) jsou zřetelně označeny štítkem **Model: YOLO**.
-   - Nově rozpoznané fotky používají backend `MODEL_BACKEND=vit` (`ViT-B-16-SigLIP2-384`) a jsou označeny štítkem **Model: ViT**.
-   - Původní YOLO backend zůstává v `server/app/model.py` zachován jako volitelný přepínač (`MODEL_BACKEND=yolo`).
+   - Výchozí backend je `MODEL_BACKEND=vit` (`ViT-B-16-SigLIP2-384`), přičemž uživatelé i administrátor mohou v Nastavení (`/app/`), v `/prehled` i v `/test` za běhu přepínat mezi **ViT** a **YOLO** bez restartu serveru. Každé nové rozpoznání ukládá přesný název použitého modelu (`Model: ViT` / `Model: YOLO`).
+   - Pro model ViT bylo nasazeno okamžité few-shot doučování (tlačítko **🎓 Doučit ViT** v `/prehled` a `/app/`, ukládání embeddingů do `vit_examples`), které na reálných fotkách (`#3` hliníková tuba Tatra a `#13` obal od másla) ověřeně opravilo i obě zbývající chyby bez dopadu na ostatní kategorie (podrobnosti v `DOUCOVANI_AI.md`).

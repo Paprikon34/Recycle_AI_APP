@@ -5,9 +5,10 @@ Veřejná část (pro každého bez přihlášení):
   GET    /                            – přesměruje na appku (/app/)
   GET    /app/                        – appka v prohlížeči
   GET    /test                        – jednoduchá testovací stránka
-  GET    /api/v1/health               – je server živý?
-  POST   /api/v1/recognize            – rozpoznání odpadu na fotce (uloží se pod anonymním visitor_id)
+  GET    /api/v1/health               – je server živý, aktivní model a počet doučených ViT příkladů
+  POST   /api/v1/recognize            – rozpoznání odpadu na fotce (volitelně parametr model=vit|yolo)
   GET    /api/v1/categories           – druhy odpadu
+  GET    /api/v1/labels               – přesné trénovací štítky (LABELS) pro doučování ViT
   GET    /api/v1/places               – nejbližší místa pro danou kategorii
   POST   /api/v1/scans/place          – doplnění nejbližšího místa pomocí place_tokenu
   GET    /api/v1/history              – nepřihlášený vidí jen své fotky (scope="own"),
@@ -15,11 +16,13 @@ Veřejná část (pro každého bez přihlášení):
   GET/PATCH/DELETE /api/v1/history/{id} + /image
                                       – nepřihlášený jen ke svým vlastním záznamům, přihlášený ke všem
 
-Autentizace a správa (nastavení ukládání a webový přehled /prehled jen pro přihlášené):
+Autentizace a správa (nastavení ukládání, výchozí model, doučování ViT a webový přehled /prehled):
   POST   /api/v1/auth/login           – přihlášení (nastaví HttpOnly cookie + vrátí token)
   POST   /api/v1/auth/logout          – odhlášení
-  GET    /api/v1/auth/me              – stav přihlášení a nastavení ukládání (pokud přihlášen)
-  GET/PATCH /api/v1/admin/settings    – zapnutí/vypnutí ukládání fotek (jen přihlášení)
+  GET    /api/v1/auth/me              – stav přihlášení, ukládání fotek a výchozí model
+  GET/PATCH /api/v1/admin/settings    – zapnutí/vypnutí ukládání fotek a výchozí model (vit|yolo)
+  POST/DELETE /api/v1/admin/vit-examples/{id}
+                                      – schválení/odebrání fotky pro okamžité doučování ViT (embeddingy)
   GET    /prehled, /history           – webový přehled (vyžaduje přihlášení)
 """
 
@@ -40,7 +43,7 @@ from pydantic import BaseModel, Field
 from .model import VALID_BACKENDS, WasteModel
 from .places import Places
 from .storage import SESSION_TTL_DAYS, ScanStorage
-from .waste_guide import CATEGORIES, get_label
+from .waste_guide import CATEGORIES, LABELS, get_label
 
 API_VERSION = "0.6.0"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -60,6 +63,14 @@ _admin_user = os.getenv("ADMIN_USERNAME", "").strip()
 _admin_pass = os.getenv("ADMIN_PASSWORD", "")
 if _admin_user and _admin_pass:
     storage.ensure_user(_admin_user, _admin_pass)
+
+
+def _reload_vit_examples() -> int:
+    rows = storage.list_vit_examples(model_name=model.vit_model_name)
+    return model.set_vit_examples(rows)
+
+
+_reload_vit_examples()
 
 # Appka v prohlížeči. Čerstvě sestavená (vývojář: flutter build web) má přednost,
 # jinak hotová verze přibalená v server/web/ (kvůli ní nikdo nepotřebuje Flutter).
@@ -188,6 +199,19 @@ class PlacesResponse(BaseModel):
     source: str
 
 
+class LabelOut(BaseModel):
+    key: str
+    name: str
+    category_key: str
+    category_name: str
+    bin: str
+    color: str
+
+
+class VitApproveIn(BaseModel):
+    label: str
+
+
 class ScanRecordOut(BaseModel):
     id: int
     created_at: str
@@ -202,6 +226,9 @@ class ScanRecordOut(BaseModel):
     nearest_place: Optional[Place] = None
     user_category: Optional[CategoryOut] = None
     user_note: Optional[str] = None
+    vit_approved: bool = False
+    vit_label: Optional[str] = None
+    vit_label_name: Optional[str] = None
 
 
 class HistoryListResponse(BaseModel):
@@ -211,6 +238,7 @@ class HistoryListResponse(BaseModel):
     scope: str  # "all" pro přihlášeného, "own" pro běžného návštěvníka
     save_photos: Optional[bool] = None  # vrací se jen přihlášenému uživateli
     model_backend: Optional[str] = None  # vrací se jen přihlášenému uživateli
+    vit_examples_count: Optional[int] = None  # vrací se jen přihlášenému uživateli
 
 
 class ScanCreatePayload(BaseModel):
@@ -289,6 +317,8 @@ def _scan_out(rec: dict) -> ScanRecordOut:
     user_cat_key = rec.get("user_category")
     user_cat = _category(user_cat_key) if user_cat_key and user_cat_key in CATEGORIES else None
     nearest = Place(**rec["nearest_place"]) if rec.get("nearest_place") else None
+    vit_lbl = rec.get("vit_label")
+    vit_lbl_info = get_label(vit_lbl) if vit_lbl else None
 
     return ScanRecordOut(
         id=rec["id"],
@@ -304,6 +334,9 @@ def _scan_out(rec: dict) -> ScanRecordOut:
         nearest_place=nearest,
         user_category=user_cat,
         user_note=rec.get("user_note"),
+        vit_approved=bool(rec.get("vit_approved")),
+        vit_label=vit_lbl,
+        vit_label_name=vit_lbl_info[0] if vit_lbl_info else None,
     )
 
 
@@ -370,6 +403,7 @@ def health():
         "model": model.model_name(active),
         "model_backend": active,
         "available_models": model.available_models(),
+        "vit_examples_count": model.vit_examples_count,
         "places": len(places.places),
     }
 
@@ -567,6 +601,67 @@ def categories():
     return [_category(key) for key in CATEGORIES]
 
 
+@app.get("/api/v1/labels", response_model=List[LabelOut])
+def labels():
+    out: List[LabelOut] = []
+    for key, (name, cat_key) in LABELS.items():
+        c = CATEGORIES[cat_key]
+        out.append(
+            LabelOut(
+                key=key,
+                name=name,
+                category_key=cat_key,
+                category_name=c["name"],
+                bin=c["bin"],
+                color=c["color"],
+            )
+        )
+    return out
+
+
+@app.post("/api/v1/admin/vit-examples/{scan_id}", response_model=ScanRecordOut)
+async def approve_vit_example(
+    scan_id: int,
+    body: VitApproveIn,
+    user: str = Depends(require_user),
+):
+    """Schválí nafocený obal pro okamžité doučení ViT (spočítá a uloží embedding)."""
+    lbl = body.label.strip()
+    if lbl not in LABELS:
+        raise HTTPException(status_code=400, detail=f"Neznámý trénovací štítek: {lbl}")
+    rec = storage.get_scan(scan_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
+    img_path = storage.get_image_path(scan_id)
+    if img_path is None:
+        raise HTTPException(status_code=404, detail="Fotka nebyla nalezena")
+
+    data = await run_in_threadpool(img_path.read_bytes)
+    emb_bytes, dim = await run_in_threadpool(model.compute_vit_embedding, data)
+    storage.upsert_vit_example(
+        scan_id=scan_id,
+        label=lbl,
+        embedding=emb_bytes,
+        dim=dim,
+        model_name=model.vit_model_name,
+        approved_by=user,
+    )
+    _reload_vit_examples()
+    updated = storage.get_scan(scan_id)
+    return _scan_out(updated)
+
+
+@app.delete("/api/v1/admin/vit-examples/{scan_id}")
+def remove_vit_example(
+    scan_id: int,
+    _: str = Depends(require_user),
+):
+    """Odebere fotku z paměti schválených příkladů pro doučování ViT."""
+    storage.delete_vit_example(scan_id)
+    count = _reload_vit_examples()
+    return {"removed": True, "scan_id": scan_id, "vit_examples_count": count}
+
+
 @app.get("/api/v1/places", response_model=PlacesResponse)
 def nearest_places(
     category: str,
@@ -608,6 +703,7 @@ def list_history(
             scope="all",
             save_photos=storage.get_save_photos(),
             model_backend=storage.get_model_backend(default=model.default_backend),
+            vit_examples_count=model.vit_examples_count,
         )
 
     visitor_id = _extract_visitor_id(request)
@@ -731,6 +827,7 @@ def delete_history_entry(
     if existing is None or not _can_access_scan(existing, user, _extract_visitor_id(request)):
         raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
     storage.delete_scan(scan_id)
+    _reload_vit_examples()
     return {"deleted": True, "id": scan_id}
 
 

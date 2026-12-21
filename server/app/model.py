@@ -9,7 +9,9 @@ a může za běhu přepínat mezi oběma lokálními modely bez restartu serveru
 """
 
 import io
+import math
 import os
+import struct
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,6 +118,10 @@ class WasteModel:
         self._prompt_labels: List[str] = []
         self._text_feats = None
         self._logit_scale = 1.0
+        # Paměť schválených příkladů (Tip-Adapter few-shot doučování ViT)
+        self._examples_lock = threading.Lock()
+        self._vit_example_labels: List[str] = []
+        self._vit_example_feats = None  # torch.Tensor [N, D] nebo None
 
         # YOLO stav (líně načítaný, pokud není výchozí)
         self._yolo_ready = False
@@ -225,6 +231,53 @@ class WasteModel:
             return self._predict_vit(img), self.model_name("vit")
         return self._predict_yolo(img), self.model_name("yolo")
 
+    def compute_vit_embedding(self, image_bytes: bytes) -> Tuple[bytes, int]:
+        """Spočítá normalizovaný SigLIP 2 embedding obrázku pro uložení do paměti doučování."""
+        self._ensure_backend("vit")
+        torch = self._torch
+        img = Image.open(io.BytesIO(image_bytes))
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        with torch.inference_mode():
+            img_in = self._preprocess(img).unsqueeze(0)
+            img_feat = self._clip_model.encode_image(img_in)
+            img_feat = img_feat / img_feat.norm(dim=-1, keepdim=True)
+            vec = img_feat[0].detach().cpu().to(dtype=torch.float32).tolist()
+        raw = struct.pack(f"<{len(vec)}f", *vec)
+        return raw, len(vec)
+
+    def set_vit_examples(self, examples: List[Tuple[int, str, bytes, int]]) -> int:
+        """Nahraje schválené embeddingy z DB do paměti pro few-shot rozpoznávání ViT."""
+        valid_labels: List[str] = []
+        vectors: List[List[float]] = []
+        expected_dim: Optional[int] = None
+
+        for _, label, blob, dim in examples:
+            if label not in LABELS or dim <= 0 or len(blob) != dim * 4:
+                continue
+            if expected_dim is None:
+                expected_dim = dim
+            elif dim != expected_dim:
+                continue
+            valid_labels.append(label)
+            vectors.append(list(struct.unpack(f"<{dim}f", blob)))
+
+        with self._examples_lock:
+            self._vit_example_labels = valid_labels
+            if vectors:
+                import torch
+
+                mat = torch.tensor(vectors, dtype=torch.float32)
+                mat = mat / mat.norm(dim=-1, keepdim=True).clamp(min=1e-8)
+                self._vit_example_feats = mat
+            else:
+                self._vit_example_feats = None
+            return len(valid_labels)
+
+    @property
+    def vit_examples_count(self) -> int:
+        with self._examples_lock:
+            return len(self._vit_example_labels)
+
     def _predict_vit(self, img: Image.Image) -> List[Detection]:
         torch = self._torch
         with torch.inference_mode():
@@ -233,11 +286,35 @@ class WasteModel:
             img_feat = img_feat / img_feat.norm(dim=-1, keepdim=True)
             logits = ((img_feat @ self._text_feats.T) * self._logit_scale)[0].tolist()
 
-        # Sloučení více promptů téhož labelu přes maximum, poté softmax pro čitelná % v UI.
+        # Sloučení více promptů téhož labelu přes maximum.
         best_logit: Dict[str, float] = {}
         for label, score in zip(self._prompt_labels, logits):
             if label not in best_logit or score > best_logit[label]:
                 best_logit[label] = score
+
+        # Few-shot doučení (Tip-Adapter): pokud je fotka výrazně podobná adminem schválenému
+        # příkladu (kosinová podobnost >= 0.62), přičteme afinitní boost k jeho labelu.
+        # Nepodobné fotky dostanou boost 0, takže nezkreslují zero-shot klasifikaci.
+        with self._examples_lock:
+            ex_labels = list(self._vit_example_labels)
+            ex_feats = self._vit_example_feats
+
+        if ex_feats is not None and ex_labels:
+            with torch.inference_mode():
+                sims = (img_feat.to(dtype=torch.float32) @ ex_feats.T)[0].tolist()
+            ex_boost: Dict[str, float] = {}
+            sim_threshold = 0.62
+            beta = 8.0
+            alpha = 18.0
+            for lbl, sim in zip(ex_labels, sims):
+                if sim < sim_threshold:
+                    continue
+                boost = alpha * math.exp(-beta * (1.0 - sim))
+                if lbl not in ex_boost or boost > ex_boost[lbl]:
+                    ex_boost[lbl] = boost
+            for lbl, boost in ex_boost.items():
+                if lbl in best_logit:
+                    best_logit[lbl] += boost
 
         labels = list(best_logit.keys())
         vals = torch.tensor([best_logit[k] for k in labels], dtype=torch.float32)

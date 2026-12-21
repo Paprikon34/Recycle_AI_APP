@@ -18,6 +18,7 @@ class HistoryScreen extends StatefulWidget {
 
 class HistoryScreenState extends State<HistoryScreen> {
   List<WasteCategory> _categories = const [];
+  List<WasteLabel> _labels = const [];
   String? _selectedCategory;
   HistoryPage? _page;
   String? _error;
@@ -37,12 +38,14 @@ class HistoryScreenState extends State<HistoryScreen> {
     try {
       final results = await Future.wait([
         if (_categories.isEmpty) widget.api.categories() else Future.value(_categories),
+        if (_labels.isEmpty) widget.api.labels() else Future.value(_labels),
         widget.api.history(category: _selectedCategory, limit: 100),
       ]);
       if (!mounted) return;
       setState(() {
         _categories = results[0] as List<WasteCategory>;
-        _page = results[1] as HistoryPage;
+        _labels = results[1] as List<WasteLabel>;
+        _page = results[2] as HistoryPage;
         _loading = false;
       });
     } catch (_) {
@@ -70,6 +73,7 @@ class HistoryScreenState extends State<HistoryScreen> {
         api: widget.api,
         item: item,
         categories: _categories,
+        labels: _labels,
       ),
     );
     if (changed == true) reload();
@@ -100,7 +104,8 @@ class HistoryScreenState extends State<HistoryScreen> {
                           page.isAllUsers
                               ? (page.totalAll == 0
                                   ? 'Všichni uživatelé (${widget.api.username}) · zatím bez fotek'
-                                  : 'Všichni uživatelé (${widget.api.username}) · celkem ${page.totalAll}')
+                                  : 'Všichni uživatelé (${widget.api.username}) · celkem ${page.totalAll}'
+                                      '${page.vitExamplesCount > 0 ? ' · ViT doučen: ${page.vitExamplesCount}' : ''}')
                               : (page.totalAll == 0
                                   ? 'Zatím jsi nic nevyfotil'
                                   : 'Tvé nafocené obaly: ${page.totalAll}'),
@@ -355,6 +360,19 @@ class _ScanCard extends StatelessWidget {
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
+                    if (item.vitApproved)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '🎓 Doučeno pro ViT: ${item.vitLabelName ?? item.vitLabel ?? ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: const Color(0xFF17633F),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     if (item.userCategory != null || (item.userNote?.isNotEmpty ?? false))
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
@@ -388,11 +406,13 @@ class _ScanDetailSheet extends StatefulWidget {
   final ApiService api;
   final ScanRecord item;
   final List<WasteCategory> categories;
+  final List<WasteLabel> labels;
 
   const _ScanDetailSheet({
     required this.api,
     required this.item,
     required this.categories,
+    required this.labels,
   });
 
   @override
@@ -402,7 +422,75 @@ class _ScanDetailSheet extends StatefulWidget {
 class _ScanDetailSheetState extends State<_ScanDetailSheet> {
   late String? _userCategory = widget.item.userCategory?.key;
   late final _noteCtrl = TextEditingController(text: widget.item.userNote ?? '');
+  late String _vitLabel = _initialVitLabel();
+  late bool _vitApproved = widget.item.vitApproved;
   bool _busy = false;
+  bool _busyVit = false;
+
+  String _initialVitLabel() {
+    final existing = widget.item.vitLabel;
+    if (existing != null && widget.labels.any((l) => l.key == existing)) {
+      return existing;
+    }
+    final uc = widget.item.userCategory?.key;
+    if (uc != null) {
+      for (final l in widget.labels) {
+        if (l.categoryKey == uc) return l.key;
+      }
+    }
+    if (widget.labels.any((l) => l.key == widget.item.label)) {
+      return widget.item.label;
+    }
+    return widget.labels.isNotEmpty ? widget.labels.first.key : widget.item.label;
+  }
+
+  Future<void> _approveVit() async {
+    setState(() => _busyVit = true);
+    try {
+      await widget.api.approveVitExample(widget.item.id, _vitLabel);
+      if (mounted) {
+        setState(() => _vitApproved = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Fotka byla uložena pro okamžité doučení ViT.')),
+        );
+        Navigator.pop(context, true);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nepodařilo se doučit model ViT.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyVit = false);
+    }
+  }
+
+  Future<void> _removeVit() async {
+    setState(() => _busyVit = true);
+    try {
+      await widget.api.removeVitExample(widget.item.id);
+      if (mounted) {
+        setState(() => _vitApproved = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Fotka byla odebrána z doučení ViT.')),
+        );
+        Navigator.pop(context, true);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nepodařilo se odebrat fotku z doučení ViT.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyVit = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -562,6 +650,85 @@ class _ScanDetailSheetState extends State<_ScanDetailSheet> {
               color: scheme.surfaceContainer,
               borderRadius: BorderRadius.circular(14),
               child: PlaceRow(place: item.nearestPlace!, color: cat.color),
+            ),
+          ],
+          if (widget.api.isLoggedIn && widget.labels.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            Material(
+              color: scheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      _vitApproved
+                          ? '🎓 Doučeno v modelu ViT'
+                          : '🎓 Okamžité doučení modelu ViT',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Uloží SigLIP 2 embedding této fotky, aby příští podobný obal ViT rozpoznal hned.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: _vitLabel,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Správný druh odpadu pro ViT',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                      items: [
+                        for (final l in widget.labels)
+                          DropdownMenuItem<String>(
+                            value: l.key,
+                            child: Text(
+                              '${l.name} → ${l.categoryName}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: _busyVit
+                          ? null
+                          : (v) {
+                              if (v != null) setState(() => _vitLabel = v);
+                            },
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: _busyVit ? null : _approveVit,
+                            icon: _busyVit
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.school_outlined),
+                            label: Text(
+                              _vitApproved ? 'Aktualizovat štítek ViT' : 'Doučit ViT touto fotkou',
+                            ),
+                          ),
+                        ),
+                        if (_vitApproved) ...[
+                          const SizedBox(width: 8),
+                          IconButton.outlined(
+                            tooltip: 'Odebrat z doučení ViT',
+                            onPressed: _busyVit ? null : _removeVit,
+                            icon: Icon(Icons.remove_circle_outline, color: scheme.error),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
           const SizedBox(height: 18),

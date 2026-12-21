@@ -249,6 +249,32 @@
   .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
   .det-pct { min-width: 34px; text-align: right; color: var(--muted); }
 
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .vit-approved-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(23, 99, 63, 0.16);
+    color: var(--accent);
+    border: 1px solid rgba(23, 99, 63, 0.35);
+  }
+  .btn.vit-btn {
+    color: var(--accent);
+    border-color: rgba(23, 99, 63, 0.35);
+    background: rgba(23, 99, 63, 0.08);
+  }
+  .btn.vit-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: transparent;
+  }
+  @media (prefers-color-scheme: dark) {
+    .btn.vit-btn.active { color: #141a17; }
+  }
   .user-box {
     padding: 9px 11px;
     border-radius: 10px;
@@ -370,14 +396,36 @@
   </form>
 </dialog>
 
+<dialog id="vitModal">
+  <h3 style="margin:0 0 6px;">🎓 Okamžité doučení modelu ViT</h3>
+  <div class="subtitle" id="vitInfo"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0;">
+    Server spočítá SigLIP 2 embedding této fotky a uloží ho do paměti. Příští podobný obal model ViT rozpozná hned podle tohoto příkladu.
+  </p>
+  <form id="vitForm">
+    <label class="field" for="vitLabel">Správný druh odpadu pro doučení ViT</label>
+    <select id="vitLabel" required></select>
+    <div class="err" id="vitErr"></div>
+    <div class="dlg-actions" style="justify-content:space-between;align-items:center;">
+      <button class="btn danger hidden" type="button" id="vitRemoveBtn">Odebrat z doučení</button>
+      <div style="display:flex;gap:8px;margin-left:auto;">
+        <button class="btn" type="button" onclick="vitModal.close()">Zrušit</button>
+        <button class="btn primary" type="submit" id="vitSaveBtn">Schválit a doučit ViT</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KIND = { container: 'Kontejner', centre: 'Sběrný dvůr', pharmacy: 'Lékárna' };
 
 let categories = [];
+let labelsList = [];
 let selectedCat = '';
 let editingId = null;
+let vitEditingId = null;
 
 function textOn(hex) {
   const n = parseInt((hex || '#212121').slice(1, 7), 16);
@@ -441,10 +489,17 @@ async function checkAuth() {
 
 async function initDashboard() {
   if (!categories.length) {
-    const res = await fetch('/api/v1/categories');
-    categories = await res.json();
+    const [catRes, lblRes] = await Promise.all([
+      fetch('/api/v1/categories'),
+      fetch('/api/v1/labels')
+    ]);
+    categories = await catRes.json();
+    labelsList = await lblRes.json();
     $('editCat').innerHTML = '<option value="">— souhlasím s AI (bez změny) —</option>' +
       categories.map(c => `<option value="${esc(c.key)}">${esc(c.name)} (${esc(c.bin)})</option>`).join('');
+    $('vitLabel').innerHTML = labelsList
+      .map(l => `<option value="${esc(l.key)}">${esc(l.name)} → ${esc(l.category_name)} (${esc(l.bin)})</option>`)
+      .join('');
   }
   await load();
 }
@@ -468,9 +523,11 @@ async function load() {
   }
 
   const totalAll = Object.values(data.counts || {}).reduce((a, b) => a + b, 0);
-  $('summary').textContent = totalAll === 0
+  const vitCount = Number(data.vit_examples_count || 0);
+  const vitSuffix = vitCount > 0 ? ` · ViT doučen z ${vitCount} schválených fotek` : ' · ViT zatím bez doučených fotek';
+  $('summary').textContent = (totalAll === 0
     ? 'Zatím nejsou uložené žádné fotky.'
-    : `Celkem uloženo ${totalAll} nafocených obalů` + (selectedCat ? ` (zobrazeno ${data.total} v kategorii)` : '');
+    : `Celkem uloženo ${totalAll} nafocených obalů` + (selectedCat ? ` (zobrazeno ${data.total} v kategorii)` : '')) + vitSuffix;
 
   renderFilters(totalAll, data.counts || {});
   renderItems(data.items || []);
@@ -555,7 +612,10 @@ function renderItems(items) {
             <div class="time">${esc(fmtDate(item.created_at))}</div>
           </div>
 
-          <span class="model-pill ${mi.kind}" title="${esc(mi.full)}">🤖 ${esc(mi.label)}</span>
+          <div class="pill-row">
+            <span class="model-pill ${mi.kind}" title="${esc(mi.full)}">🤖 ${esc(mi.label)}</span>
+            ${item.vit_approved ? `<span class="vit-approved-pill" title="Použito pro okamžité doučení modelu ViT">🎓 Doučeno ViT: ${esc(item.vit_label_name || item.vit_label)}</span>` : ''}
+          </div>
 
           <div class="bin-box" style="border-left-color:${esc(c.color)}">
             <div class="bin-title">Kam hodit: ${esc(c.bin)}</div>
@@ -571,6 +631,9 @@ function renderItems(items) {
           ${userHtml}
 
           <div class="actions">
+            <button class="btn vit-btn ${item.vit_approved ? 'active' : ''}" type="button" data-vit="${item.id}">
+              ${item.vit_approved ? '🎓 Doučeno ViT' : '🎓 Doučit ViT'}
+            </button>
             <button class="btn" type="button" data-edit="${item.id}">✏️ Upravit návrh</button>
             <button class="btn danger" type="button" data-del="${item.id}">🗑 Smazat</button>
           </div>
@@ -585,6 +648,26 @@ function renderItems(items) {
       $('modalImg').src = el.dataset.img;
       $('modalCaption').textContent = el.dataset.cap;
       $('imgModal').showModal();
+    });
+  });
+
+  $('content').querySelectorAll('[data-vit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const it = byId[btn.dataset.vit];
+      vitEditingId = it.id;
+      $('vitErr').textContent = '';
+      $('vitInfo').textContent = `Fotka #${it.id}: AI určila „${it.name}“ (${it.category.name})` +
+        (it.user_category ? ` · návrh uživatele: ${it.user_category.name}` : '');
+      let preselect = it.vit_label || '';
+      if (!preselect && it.user_category) {
+        const match = labelsList.find(l => l.category_key === it.user_category.key);
+        if (match) preselect = match.key;
+      }
+      if (!preselect) preselect = it.label;
+      if (preselect) $('vitLabel').value = preselect;
+      $('vitRemoveBtn').classList.toggle('hidden', !it.vit_approved);
+      $('vitSaveBtn').textContent = it.vit_approved ? 'Uložit nový štítek' : 'Schválit a doučit ViT';
+      $('vitModal').showModal();
     });
   });
 
@@ -676,6 +759,52 @@ $('modelSelect').addEventListener('change', async (e) => {
     }
   } finally {
     e.target.disabled = false;
+  }
+});
+
+$('vitForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!vitEditingId) return;
+  $('vitErr').textContent = '';
+  $('vitSaveBtn').disabled = true;
+  $('vitRemoveBtn').disabled = true;
+  const origText = $('vitSaveBtn').textContent;
+  $('vitSaveBtn').textContent = 'Počítám embedding…';
+  try {
+    const res = await fetch(`/api/v1/admin/vit-examples/${vitEditingId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: $('vitLabel').value })
+    });
+    if (res.status === 401) { $('vitModal').close(); showLogin('Relace vypršela.'); return; }
+    const data = await res.json();
+    if (!res.ok) {
+      $('vitErr').textContent = data.detail || 'Nepodařilo se uložit příklad pro ViT.';
+      return;
+    }
+    $('vitModal').close();
+    await load();
+  } catch {
+    $('vitErr').textContent = 'Chyba spojení se serverem.';
+  } finally {
+    $('vitSaveBtn').disabled = false;
+    $('vitRemoveBtn').disabled = false;
+    $('vitSaveBtn').textContent = origText;
+  }
+});
+
+$('vitRemoveBtn').addEventListener('click', async () => {
+  if (!vitEditingId) return;
+  $('vitSaveBtn').disabled = true;
+  $('vitRemoveBtn').disabled = true;
+  try {
+    const res = await fetch(`/api/v1/admin/vit-examples/${vitEditingId}`, { method: 'DELETE' });
+    if (res.status === 401) { $('vitModal').close(); showLogin('Relace vypršela.'); return; }
+    $('vitModal').close();
+    await load();
+  } finally {
+    $('vitSaveBtn').disabled = false;
+    $('vitRemoveBtn').disabled = false;
   }
 });
 

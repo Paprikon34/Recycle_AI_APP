@@ -1,6 +1,9 @@
-# Trénování AI modelu na odpad
+# Trénování YOLO modelu na odpad
 
-Repozitář obsahuje vlastní model `server/models/waste.pt`, který server použije automaticky.
+> **Poznámka:** Výchozím AI modelem serveru je od verze 0.6 **ViT (`ViT-B-16-SigLIP2-384`)** se zero-shot rozpoznáváním všech 14 kategorií a okamžitým doučováním přes schválené fotky (viz [../../SROVNANI_MODELU.md](../../SROVNANI_MODELU.md) a [../../DOUCOVANI_AI.md](../../DOUCOVANI_AI.md)).
+> Tento návod se týká **volitelného rychlého YOLO modelu** (`server/models/waste.pt`), na který lze kdykoli přepnout v Nastavení aplikace nebo přes `MODEL_BACKEND=yolo`.
+
+Repozitář obsahuje vlastní YOLO model `server/models/waste.pt`.
 Je dotrénovaný z YOLO11n-cls na šesti širokých třídách: cardboard, glass, metal, paper,
 plastic a trash. Na validační části dosáhl top-1 přesnosti 92,1 % a top-5 99,84 %.
 

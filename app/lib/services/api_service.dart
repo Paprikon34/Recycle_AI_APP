@@ -264,6 +264,39 @@ class ApiService {
     return list.map((c) => WasteCategory.fromJson(c as Map<String, dynamic>)).toList();
   }
 
+  /// Trénovací štítky odpadu (pro okamžité doučení modelu ViT).
+  Future<List<WasteLabel>> labels() async {
+    final res = await http
+        .get(Uri.parse('$baseUrl/api/v1/labels'))
+        .timeout(AppConfig.requestTimeout);
+    if (res.statusCode != 200) throw ApiException('Chyba serveru (${res.statusCode})');
+    final list = jsonDecode(utf8.decode(res.bodyBytes)) as List<dynamic>;
+    return list.map((l) => WasteLabel.fromJson(l as Map<String, dynamic>)).toList();
+  }
+
+  /// Schválí fotku pro okamžité doučení ViT (spočítá a uloží embedding na serveru).
+  Future<ScanRecord> approveVitExample(int scanId, String label) async {
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/api/v1/admin/vit-examples/$scanId'),
+          headers: {'Content-Type': 'application/json', ...authHeaders},
+          body: jsonEncode({'label': label}),
+        )
+        .timeout(AppConfig.requestTimeout);
+    return ScanRecord.fromJson(_decode(res));
+  }
+
+  /// Odebere fotku z paměti doučení ViT.
+  Future<void> removeVitExample(int scanId) async {
+    final res = await http
+        .delete(
+          Uri.parse('$baseUrl/api/v1/admin/vit-examples/$scanId'),
+          headers: authHeaders,
+        )
+        .timeout(AppConfig.requestTimeout);
+    _decode(res);
+  }
+
   /// Nejbližší místa, kam se dá odpad dané kategorie vyhodit.
   Future<PlacesResult> nearestPlaces({
     required String category,
