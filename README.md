@@ -131,6 +131,7 @@ flutter run --dart-define=API_URL=http://<IP-tveho-pocitace>:8000
 | `server/training/` | příprava fotek a trénování vlastního YOLO modelu |
 | `SROVNANI_MODELU.md` | benchmark YOLO vs. SigLIP 2 (ViT) vs. OpenCLIP vs. Qwen3-VL-2B na reálných fotkách |
 | `DOUCOVANI_AI.md` | postup okamžitého doučování ViT i dotrénování YOLO |
+| `Recycle_AI.apk` | hotový instalační balíček Android aplikace (v0.2.0, napojený na `https://odpady.litecode.net`) |
 
 ## Licence a zdroje
 
