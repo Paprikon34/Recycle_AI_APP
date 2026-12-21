@@ -97,9 +97,13 @@ class HistoryScreenState extends State<HistoryScreen> {
                       Text('Přehled', style: theme.textTheme.displaySmall),
                       if (page != null)
                         Text(
-                          page.totalAll == 0
-                              ? 'Zatím žádné uložené fotky'
-                              : 'Uložených nafocených obalů: ${page.totalAll}',
+                          page.isAllUsers
+                              ? (page.totalAll == 0
+                                  ? 'Všichni uživatelé (${widget.api.username}) · zatím bez fotek'
+                                  : 'Všichni uživatelé (${widget.api.username}) · celkem ${page.totalAll}')
+                              : (page.totalAll == 0
+                                  ? 'Zatím jsi nic nevyfotil'
+                                  : 'Tvé nafocené obaly: ${page.totalAll}'),
                           style: theme.textTheme.bodyMedium
                               ?.copyWith(color: scheme.onSurfaceVariant),
                         ),
@@ -162,8 +166,10 @@ class HistoryScreenState extends State<HistoryScreen> {
               Text('Zatím tu nic není', style: theme.textTheme.titleLarge),
               const SizedBox(height: 6),
               Text(
-                'Vyfoť obal v sekci Třídit. Tady uvidíš uložené fotky, jak AI rozhodla '
-                'a kam odpad patří.',
+                _page?.isAllUsers == true
+                    ? 'Zatím nejsou uložené žádné fotky od uživatelů.'
+                    : 'Vyfoť obal v sekci Třídit. Tady uvidíš své vlastní nafocené fotky, '
+                        'jak AI rozhodla a kam odpad patří.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
               ),

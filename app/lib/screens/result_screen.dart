@@ -51,7 +51,7 @@ class _ResultScreenState extends State<ResultScreen> {
   void initState() {
     super.initState();
     if (widget.result.category.hasPlaces) _loadPlaces();
-    if (widget.api.isLoggedIn) _loadCategories();
+    if (widget.api.isLoggedIn || _scanId != null) _loadCategories();
   }
 
   @override
@@ -179,7 +179,7 @@ class _ResultScreenState extends State<ResultScreen> {
             const SizedBox(height: 16),
           ],
           if (cat.hasPlaces) ..._placesSection(context) else _noPlacesNeeded(context),
-          if (widget.api.isLoggedIn) ...[
+          if (widget.api.isLoggedIn || _scanId != null) ...[
             const SizedBox(height: 20),
             _SaveAndFeedbackCard(
               saved: _scanId != null,

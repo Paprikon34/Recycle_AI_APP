@@ -24,9 +24,11 @@ class _MapScreenState extends State<MapScreen> {
   WasteCategory? _selected;
   LatLng? _me;
   bool _usingFallback = false;
+  bool _customPoint = false;
   PlacesResult? _places;
   String? _error;
   bool _loadingPlaces = false;
+  bool _locating = false;
 
   @override
   void initState() {
@@ -45,6 +47,7 @@ class _MapScreenState extends State<MapScreen> {
         _selected = cats.isEmpty ? null : cats.first;
         _me = pos ?? LocationService.fallback;
         _usingFallback = pos == null;
+        _customPoint = false;
       });
       await _loadPlaces();
     } catch (_) {
@@ -59,7 +62,7 @@ class _MapScreenState extends State<MapScreen> {
     try {
       final res = await widget.api.nearestPlaces(
           category: cat.key, lat: me.latitude, lon: me.longitude, limit: 20);
-      if (mounted && _selected == cat) setState(() => _places = res);
+      if (mounted && _selected == cat && _me == me) setState(() => _places = res);
     } catch (_) {
       if (mounted) setState(() => _error = 'Místa se nepodařilo načíst. Zkontroluj připojení.');
     } finally {
@@ -76,6 +79,37 @@ class _MapScreenState extends State<MapScreen> {
     _loadPlaces();
   }
 
+  void _selectCustomPoint(LatLng point) {
+    setState(() {
+      _me = point;
+      _usingFallback = false;
+      _customPoint = true;
+      _places = null;
+    });
+    _loadPlaces();
+  }
+
+  Future<void> _refreshMyLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    final pos = await widget.location.current();
+    if (!mounted) return;
+    setState(() => _locating = false);
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Polohu se nepodařilo zjistit. Povol polohu v prohlížeči nebo klepni do mapy.'),
+      ));
+      return;
+    }
+    setState(() {
+      _me = pos;
+      _usingFallback = false;
+      _customPoint = false;
+      _places = null;
+    });
+    await _loadPlaces();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -86,8 +120,29 @@ class _MapScreenState extends State<MapScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: Text('Mapa', style: theme.textTheme.displaySmall),
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+            child: Row(
+              children: [
+                Expanded(child: Text('Mapa', style: theme.textTheme.displaySmall)),
+                if (_categories != null)
+                  IconButton(
+                    tooltip: 'Aktualizovat moji polohu',
+                    onPressed: _locating ? null : _refreshMyLocation,
+                    icon: _locating
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            Icons.my_location,
+                            color: (!_usingFallback && !_customPoint)
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                  ),
+              ],
+            ),
           ),
           if (_error != null)
             Padding(
@@ -113,8 +168,26 @@ class _MapScreenState extends State<MapScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  'Polohu se nepodařilo zjistit, vzdálenosti jsou od středu Ostravy.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  'Polohu se nepodařilo zjistit, vzdálenosti jsou od středu Ostravy. Můžeš povolit polohu nebo klepnout do mapy.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              )
+            else if (_customPoint)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Zobrazena místa kolem vybraného bodu na mapě.',
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _refreshMyLocation,
+                      child: const Text('Moje poloha'),
+                    ),
+                  ],
                 ),
               ),
             Expanded(child: _content(context)),
@@ -134,8 +207,10 @@ class _MapScreenState extends State<MapScreen> {
     if (data.places.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(20),
-        child: Text('Pro ${cat.name.toLowerCase()} jsme v okolí žádné místo nenašli.',
-            style: theme.textTheme.bodyLarge),
+        child: Text(
+          'Pro ${cat.name.toLowerCase()} jsme v okolí žádné místo nenašli.',
+          style: theme.textTheme.bodyLarge,
+        ),
       );
     }
     return Column(
@@ -151,8 +226,9 @@ class _MapScreenState extends State<MapScreen> {
                 me: me,
                 places: data.places,
                 color: cat.color,
-                fitNearest: 3,
-                onPlaceTap: (p) => navigateTo(context, p),
+                fitNearest: 5,
+                onPlaceTap: (p) => showPlaceDetailSheet(context, p, cat.color),
+                onMapTap: _selectCustomPoint,
               ),
             ),
           ),

@@ -17,6 +17,34 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool? _online; // null = ověřuji
   bool _busySetting = false;
+  bool _downloadingApk = false;
+
+  Future<void> _downloadApk() async {
+    if (_downloadingApk) return;
+    setState(() => _downloadingApk = true);
+    try {
+      final url = await widget.api.getApkDownloadUrl();
+      if (!mounted) return;
+      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Stahování se nepodařilo spustit.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Aplikaci se nepodařilo stáhnout.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingApk = false);
+    }
+  }
 
   @override
   void initState() {
@@ -169,6 +197,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Uri.parse(widget.api.resolveUrl('/prehled')),
                     mode: LaunchMode.externalApplication,
                   ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.download),
+                  title: const Text('Stáhnout aplikaci'),
+                  subtitle: const Text('Instalační soubor pro Android (Recycle_AI.apk)'),
+                  trailing: _downloadingApk
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.android),
+                  onTap: _downloadingApk ? null : _downloadApk,
                 ),
               ],
             ],

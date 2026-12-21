@@ -1,10 +1,10 @@
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-/// Poloha telefonu. Když ji nedostaneme (vypnutá GPS, zamítnuté oprávnění),
+/// Poloha zařízení. Když ji nedostaneme (vypnutá GPS, zamítnuté oprávnění),
 /// vrátí null a appka použije střed Ostravy.
 class LocationService {
-  /// Střed Ostravy – data o kontejnerech máme zatím jen pro Ostravu.
+  /// Střed Ostravy – výchozí poloha, když uživatel nepovolí GPS.
   static const fallback = LatLng(49.8356, 18.2923);
 
   Future<LatLng?> current() async {

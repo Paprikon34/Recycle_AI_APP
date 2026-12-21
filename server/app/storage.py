@@ -87,15 +87,23 @@ class ScanStorage:
                     detections_json TEXT NOT NULL,
                     nearest_place_json TEXT,
                     user_category TEXT,
-                    user_note TEXT
+                    user_note TEXT,
+                    visitor_id TEXT
                 )
                 """
             )
+            # Migrace stávající tabulky bez sloupce visitor_id
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(scans)").fetchall()}
+            if "visitor_id" not in cols:
+                conn.execute("ALTER TABLE scans ADD COLUMN visitor_id TEXT")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_scans_created_at ON scans (created_at DESC)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_scans_category_key ON scans (category_key)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_scans_visitor_id ON scans (visitor_id)"
             )
             conn.execute(
                 """
@@ -261,6 +269,26 @@ class ScanStorage:
             return None
         return scan_id
 
+    def make_download_token(self, ttl_seconds: int = 120) -> str:
+        exp = int((datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)).timestamp())
+        msg = f"apk:{exp}".encode("ascii")
+        sig = hmac.new(self._signing_secret, msg, hashlib.sha256).hexdigest()[:32]
+        return f"{exp}.{sig}"
+
+    def verify_download_token(self, token: Optional[str]) -> bool:
+        if not token:
+            return False
+        try:
+            exp_s, sig = token.split(".", 1)
+            exp = int(exp_s)
+        except Exception:
+            return False
+        if exp < int(datetime.now(timezone.utc).timestamp()):
+            return False
+        msg = f"apk:{exp}".encode("ascii")
+        expected = hmac.new(self._signing_secret, msg, hashlib.sha256).hexdigest()[:32]
+        return hmac.compare_digest(sig, expected)
+
     # --- Skeny a obrázky ---
 
     def _store_image(self, image_bytes: bytes) -> str:
@@ -294,11 +322,13 @@ class ScanStorage:
         nearest_place: Optional[Dict[str, Any]] = None,
         user_category: Optional[str] = None,
         user_note: Optional[str] = None,
+        visitor_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         filename = self._store_image(image_bytes)
         created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         clean_note = (user_note or "").strip()[:500] or None
         clean_user_cat = (user_category or "").strip() or None
+        clean_visitor = (visitor_id or "").strip() or None
 
         try:
             with self._lock, self._connect() as conn:
@@ -308,8 +338,8 @@ class ScanStorage:
                         created_at, image_filename, label, name, confidence, model,
                         category_key, category_name, category_bin, category_tip,
                         category_color, has_places, box_json, detections_json,
-                        nearest_place_json, user_category, user_note
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        nearest_place_json, user_category, user_note, visitor_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         created_at,
@@ -331,6 +361,7 @@ class ScanStorage:
                         else None,
                         clean_user_cat,
                         clean_note,
+                        clean_visitor,
                     ),
                 )
                 scan_id = int(cur.lastrowid)
@@ -404,29 +435,42 @@ class ScanStorage:
         self,
         *,
         category: Optional[str] = None,
+        visitor_id: Optional[str] = None,
+        only_visitor: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> Tuple[List[Dict[str, Any]], int, Dict[str, int]]:
-        with self._lock, self._connect() as conn:
-            if category:
-                rows = conn.execute(
-                    "SELECT * FROM scans WHERE category_key = ? ORDER BY id DESC LIMIT ? OFFSET ?",
-                    (category, limit, offset),
-                ).fetchall()
-                total = int(
-                    conn.execute(
-                        "SELECT COUNT(*) FROM scans WHERE category_key = ?", (category,)
-                    ).fetchone()[0]
-                )
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM scans ORDER BY id DESC LIMIT ? OFFSET ?",
-                    (limit, offset),
-                ).fetchall()
-                total = int(conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0])
+        if only_visitor and not visitor_id:
+            return [], 0, {}
 
+        where_parts: List[str] = []
+        params: List[Any] = []
+        if only_visitor:
+            where_parts.append("visitor_id = ?")
+            params.append(visitor_id)
+        if category:
+            where_parts.append("category_key = ?")
+            params.append(category)
+
+        where_sql = f" WHERE {' AND '.join(where_parts)}" if where_parts else ""
+
+        count_where = " WHERE visitor_id = ?" if only_visitor else ""
+        count_params: List[Any] = [visitor_id] if only_visitor else []
+
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM scans{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+            total = int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM scans{where_sql}",
+                    params,
+                ).fetchone()[0]
+            )
             count_rows = conn.execute(
-                "SELECT category_key, COUNT(*) AS cnt FROM scans GROUP BY category_key"
+                f"SELECT category_key, COUNT(*) AS cnt FROM scans{count_where} GROUP BY category_key",
+                count_params,
             ).fetchall()
 
         counts = {r["category_key"]: int(r["cnt"]) for r in count_rows}
@@ -477,4 +521,5 @@ class ScanStorage:
             ),
             "user_category": row["user_category"],
             "user_note": row["user_note"],
+            "visitor_id": row["visitor_id"],
         }

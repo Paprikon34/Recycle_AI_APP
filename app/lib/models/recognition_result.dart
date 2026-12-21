@@ -11,6 +11,7 @@ class RecognitionResult {
   final String model;
   final int? scanId;
   final String? placeToken;
+  final String? visitorId;
 
   RecognitionResult({
     required this.label,
@@ -22,6 +23,7 @@ class RecognitionResult {
     required this.model,
     this.scanId,
     this.placeToken,
+    this.visitorId,
   });
 
   factory RecognitionResult.fromJson(Map<String, dynamic> json) {
@@ -37,6 +39,7 @@ class RecognitionResult {
       model: json['model'] as String? ?? '',
       scanId: (json['scan_id'] as num?)?.toInt(),
       placeToken: json['place_token'] as String?,
+      visitorId: json['visitor_id'] as String?,
     );
   }
 }

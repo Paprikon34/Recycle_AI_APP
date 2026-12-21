@@ -23,6 +23,86 @@ IconData placeIcon(String kind) => switch (kind) {
       _ => Icons.delete_outline,
     };
 
+/// Zobrazí detail kontejneru / sběrného dvora s přesným místem a tlačítkem Navigovat.
+Future<void> showPlaceDetailSheet(BuildContext context, Place place, Color color) {
+  final theme = Theme.of(context);
+  final scheme = theme.colorScheme;
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(placeIcon(place.kind), color: scheme.onSurface),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(place.title, style: theme.textTheme.titleMedium),
+                      Text(
+                        place.distanceText,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (place.address.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.place_outlined, size: 18, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(place.address, style: theme.textTheme.bodyLarge)),
+                ],
+              ),
+            ],
+            if (place.openingHours.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.schedule, size: 18, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Otevřeno ${place.openingHoursText}', style: theme.textTheme.bodyMedium),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                navigateTo(context, place);
+              },
+              icon: const Icon(Icons.directions_walk),
+              label: Text('Navigovat (${place.distanceText})'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Mapa: modrá tečka = já, špendlíky v barvě kontejneru = místa.
 class PlacesMap extends StatelessWidget {
   final LatLng me;
@@ -32,6 +112,7 @@ class PlacesMap extends StatelessWidget {
   /// Kolik nejbližších míst má být při otevření vidět.
   final int fitNearest;
   final ValueChanged<Place>? onPlaceTap;
+  final ValueChanged<LatLng>? onMapTap;
 
   const PlacesMap({
     super.key,
@@ -40,6 +121,7 @@ class PlacesMap extends StatelessWidget {
     required this.color,
     this.fitNearest = 2,
     this.onPlaceTap,
+    this.onMapTap,
   });
 
   @override
@@ -50,6 +132,7 @@ class PlacesMap extends StatelessWidget {
       key: ValueKey(Object.hashAll([me, ...points])),
       options: MapOptions(
         backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+        onTap: onMapTap == null ? null : (_, point) => onMapTap!(point),
         initialCameraFit: CameraFit.coordinates(
           coordinates: [me, ...points.take(fitNearest)],
           padding: const EdgeInsets.all(44),
@@ -153,10 +236,6 @@ class PlaceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    final details = [
-      if (place.address.isNotEmpty) place.address,
-      if (place.openingHours.isNotEmpty) 'Otevřeno ${place.openingHoursText}',
-    ];
     final distance = Text(
       place.distanceText,
       style: theme.textTheme.titleMedium?.copyWith(
@@ -194,8 +273,27 @@ class PlaceRow extends StatelessWidget {
                     children: [
                       Text(place.title, style: theme.textTheme.titleMedium),
                       if (largeText) distance,
-                      for (final d in details)
-                        Text(d, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+                      if (place.address.isNotEmpty)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2, right: 4),
+                              child: Icon(Icons.place_outlined, size: 15, color: muted),
+                            ),
+                            Expanded(
+                              child: Text(
+                                place.address,
+                                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (place.openingHours.isNotEmpty)
+                        Text(
+                          'Otevřeno ${place.openingHoursText}',
+                          style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                        ),
                     ],
                   ),
                 ),

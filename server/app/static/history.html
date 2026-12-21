@@ -392,6 +392,10 @@ async function load() {
     return;
   }
   const data = await res.json();
+  if (data.scope !== 'all') {
+    showLogin('Relace vypršela, přihlas se znovu.');
+    return;
+  }
   $('saveToggle').checked = Boolean(data.save_photos);
 
   const totalAll = Object.values(data.counts || {}).reduce((a, b) => a + b, 0);

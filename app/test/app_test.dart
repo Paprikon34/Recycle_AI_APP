@@ -145,16 +145,16 @@ void main() {
     expect(find.text('Vyfotit'), findsOneWidget);
     expect(find.text('Vybrat fotku z galerie'), findsOneWidget);
     expect(find.textContaining('Server je nedostupný'), findsOneWidget); // v testu server neběží
-    // spodní menu pro nepřihlášeného uživatele (bez Přehledu)
-    for (final tab in ['Třídit', 'Mapa', 'SWAP', 'Nastavení']) {
+    // spodní menu: Přehled vidí i nepřihlášený (pro své vlastní fotky), ale nastavení ukládání jen přihlášený
+    for (final tab in ['Třídit', 'Mapa', 'Přehled', 'SWAP', 'Nastavení']) {
       expect(find.text(tab), findsOneWidget);
     }
-    expect(find.text('Přehled'), findsNothing);
     await tester.tap(find.text('Nastavení'));
     await tester.pumpAndSettle();
     expect(find.text('Přihlásit se'), findsOneWidget);
     expect(find.text('Ukládat nafocené fotky'), findsNothing);
     expect(find.text('Webový přehled nafocených obalů'), findsNothing);
+    expect(find.text('Stáhnout aplikaci'), findsNothing);
 
     await tester.tap(find.text('SWAP'));
     await tester.pumpAndSettle();
@@ -172,6 +172,7 @@ void main() {
     expect(find.text('Přihlášen jako admin'), findsOneWidget);
     expect(find.text('Ukládat nafocené fotky'), findsOneWidget);
     expect(find.text('Webový přehled nafocených obalů'), findsOneWidget);
+    expect(find.text('Stáhnout aplikaci'), findsOneWidget);
   });
 
   test('načte historii uložených nafocených obalů', () {

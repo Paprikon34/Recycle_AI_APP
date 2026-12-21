@@ -65,11 +65,13 @@ class HistoryPage {
   final List<ScanRecord> items;
   final int total;
   final Map<String, int> counts;
+  final String scope;
 
   HistoryPage({
     required this.items,
     required this.total,
     required this.counts,
+    this.scope = 'own',
   });
 
   factory HistoryPage.fromJson(Map<String, dynamic> json) {
@@ -80,8 +82,10 @@ class HistoryPage {
           .toList(),
       total: (json['total'] as num?)?.toInt() ?? 0,
       counts: rawCounts.map((k, v) => MapEntry(k, (v as num).toInt())),
+      scope: json['scope'] as String? ?? 'own',
     );
   }
 
+  bool get isAllUsers => scope == 'all';
   int get totalAll => counts.values.fold(0, (a, b) => a + b);
 }

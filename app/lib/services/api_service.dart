@@ -14,29 +14,35 @@ import '../models/scan_record.dart';
 class ApiService {
   static const _prefsKey = 'api_url';
   static const _tokenKey = 'auth_token';
+  static const _visitorKey = 'visitor_id';
 
   String baseUrl;
   String? authToken;
+  String? visitorId;
   String? username;
   bool serverSavePhotos;
 
   ApiService({
     String? baseUrl,
     this.authToken,
+    this.visitorId,
     this.username,
     this.serverSavePhotos = true,
   }) : baseUrl = baseUrl ?? AppConfig.defaultApiUrl;
 
   bool get isLoggedIn => username != null;
 
-  Map<String, String> get authHeaders =>
-      authToken != null ? {'Authorization': 'Bearer $authToken'} : const {};
+  Map<String, String> get authHeaders => {
+        if (authToken != null) 'Authorization': 'Bearer $authToken',
+        if (visitorId != null) 'X-Visitor-Id': visitorId!,
+      };
 
-  /// Načte adresu serveru a ověří případné existující přihlášení (cookie / token).
+  /// Načte adresu serveru, anonymní ID návštěvníka a ověří přihlášení.
   Future<void> loadSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     baseUrl = prefs.getString(_prefsKey) ?? baseUrl;
     authToken = prefs.getString(_tokenKey) ?? authToken;
+    visitorId = prefs.getString(_visitorKey) ?? visitorId;
     await refreshAuth();
   }
 
@@ -116,6 +122,19 @@ class ApiService {
     return serverSavePhotos;
   }
 
+  /// Vrátí krátkodobý podepsaný odkaz ke stažení Android aplikace (.apk) pro přihlášeného admina.
+  Future<String> getApkDownloadUrl() async {
+    final res = await http
+        .post(
+          Uri.parse('$baseUrl/api/v1/admin/apk-link'),
+          headers: authHeaders,
+        )
+        .timeout(AppConfig.requestTimeout);
+    final body = _decode(res);
+    final rel = body['url'] as String? ?? '/download/recycle-ai.apk';
+    return resolveUrl(rel);
+  }
+
   String resolveUrl(String path) {
     if (path.startsWith('http://') || path.startsWith('https://')) return path;
     final cleanBase = baseUrl.replaceAll(RegExp(r'/+$'), '');
@@ -152,7 +171,13 @@ class ApiService {
 
     final streamed = await request.send().timeout(AppConfig.requestTimeout);
     final res = await http.Response.fromStream(streamed);
-    return RecognitionResult.fromJson(_decode(res));
+    final result = RecognitionResult.fromJson(_decode(res));
+    if (result.visitorId != null && result.visitorId!.isNotEmpty && result.visitorId != visitorId) {
+      visitorId = result.visitorId;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_visitorKey, visitorId!);
+    }
+    return result;
   }
 
   /// Doplní navržené nejbližší místo k právě pořízenému skenu (pomocí jednorázového tokenu).

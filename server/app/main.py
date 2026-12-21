@@ -2,32 +2,32 @@
 Recycle AI – API server.
 
 Veřejná část (pro každého bez přihlášení):
-  GET  /                              – přesměruje na appku (/app/)
-  GET  /app/                          – appka v prohlížeči
-  GET  /test                          – jednoduchá testovací stránka
-  GET  /api/v1/health                 – je server živý?
-  POST /api/v1/recognize              – rozpoznání odpadu na fotce
-  GET  /api/v1/categories             – druhy odpadu
-  GET  /api/v1/places                 – nejbližší místa pro danou kategorii
-  POST /api/v1/scans/place            – doplnění nejbližšího místa pomocí place_tokenu
+  GET    /                            – přesměruje na appku (/app/)
+  GET    /app/                        – appka v prohlížeči
+  GET    /test                        – jednoduchá testovací stránka
+  GET    /api/v1/health               – je server živý?
+  POST   /api/v1/recognize            – rozpoznání odpadu na fotce (uloží se pod anonymním visitor_id)
+  GET    /api/v1/categories           – druhy odpadu
+  GET    /api/v1/places               – nejbližší místa pro danou kategorii
+  POST   /api/v1/scans/place          – doplnění nejbližšího místa pomocí place_tokenu
+  GET    /api/v1/history              – nepřihlášený vidí jen své fotky (scope="own"),
+                                        přihlášený uživatel vidí vše od všech (scope="all")
+  GET/PATCH/DELETE /api/v1/history/{id} + /image
+                                      – nepřihlášený jen ke svým vlastním záznamům, přihlášený ke všem
 
-Autentizace a správa (přehled a nastavení ukládání jen pro přihlášené):
+Autentizace a správa (nastavení ukládání a webový přehled /prehled jen pro přihlášené):
   POST   /api/v1/auth/login           – přihlášení (nastaví HttpOnly cookie + vrátí token)
   POST   /api/v1/auth/logout          – odhlášení
   GET    /api/v1/auth/me              – stav přihlášení a nastavení ukládání (pokud přihlášen)
-  PATCH  /api/v1/admin/settings       – zapnutí/vypnutí ukládání fotek (jen přihlášení)
+  GET/PATCH /api/v1/admin/settings    – zapnutí/vypnutí ukládání fotek (jen přihlášení)
   GET    /prehled, /history           – webový přehled (vyžaduje přihlášení)
-  GET    /api/v1/history              – seznam uložených nafocených obalů (jen přihlášení)
-  POST   /api/v1/history              – ruční uložení záznamu (jen přihlášení)
-  GET    /api/v1/history/{id}         – detail záznamu (jen přihlášení)
-  PATCH  /api/v1/history/{id}         – úprava poznámky/návrhu/místa (jen přihlášení)
-  DELETE /api/v1/history/{id}         – smazání záznamu a fotky (jen přihlášení)
-  GET    /api/v1/history/{id}/image   – uložená fotka (jen přihlášení)
 """
 
 import asyncio
 import json
 import os
+import re
+import secrets
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -42,9 +42,12 @@ from .places import Places
 from .storage import SESSION_TTL_DAYS, ScanStorage
 from .waste_guide import CATEGORIES, get_label
 
-API_VERSION = "0.5.0"
+API_VERSION = "0.6.0"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 SESSION_COOKIE = "recycle_session"
+VISITOR_COOKIE = "recycle_visitor"
+VISITOR_TTL_DAYS = 365
+_VISITOR_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 app = FastAPI(title="Recycle AI API", version=API_VERSION)
 
@@ -93,6 +96,29 @@ def _extract_token(request: Request) -> Optional[str]:
     return cookie_tok.strip() if cookie_tok else None
 
 
+def _extract_visitor_id(request: Request) -> Optional[str]:
+    raw = request.headers.get("x-visitor-id") or request.cookies.get(VISITOR_COOKIE) or ""
+    raw = raw.strip()
+    return raw if _VISITOR_RE.match(raw) else None
+
+
+def _ensure_visitor_id(request: Request, response: Response) -> str:
+    vid = _extract_visitor_id(request)
+    if not vid:
+        vid = secrets.token_urlsafe(24)
+    # Vždy nastavíme/obnovíme cookie pro webový prohlížeč
+    response.set_cookie(
+        key=VISITOR_COOKIE,
+        value=vid,
+        max_age=VISITOR_TTL_DAYS * 86400,
+        httponly=True,
+        secure=_is_https(request),
+        samesite="lax",
+        path="/",
+    )
+    return vid
+
+
 def get_optional_user(request: Request) -> Optional[str]:
     return storage.get_session_user(_extract_token(request))
 
@@ -102,6 +128,13 @@ def require_user(request: Request) -> str:
     if not user:
         raise HTTPException(status_code=401, detail="Pro tuto akci je vyžadováno přihlášení.")
     return user
+
+
+def _can_access_scan(rec: dict, user: Optional[str], visitor_id: Optional[str]) -> bool:
+    if user:
+        return True
+    rec_vid = rec.get("visitor_id")
+    return bool(visitor_id and rec_vid and rec_vid == visitor_id)
 
 
 def _is_https(request: Request) -> bool:
@@ -133,8 +166,9 @@ class RecognitionResponse(BaseModel):
     box: Optional[List[float]] = None
     detections: List[Detection]
     model: str
-    scan_id: Optional[int] = None      # vrací se jen přihlášenému uživateli
-    place_token: Optional[str] = None  # podepsaný token pouze pro doplnění nejbližšího místa
+    scan_id: Optional[int] = None
+    place_token: Optional[str] = None
+    visitor_id: Optional[str] = None
 
 
 class Place(BaseModel):
@@ -174,7 +208,8 @@ class HistoryListResponse(BaseModel):
     items: List[ScanRecordOut]
     total: int
     counts: Dict[str, int]
-    save_photos: bool
+    scope: str  # "all" pro přihlášeného, "own" pro běžného návštěvníka
+    save_photos: Optional[bool] = None  # vrací se jen přihlášenému uživateli
 
 
 class ScanCreatePayload(BaseModel):
@@ -282,7 +317,7 @@ def home():
 @app.get("/prehled", include_in_schema=False)
 @app.get("/history", include_in_schema=False)
 def history_page():
-    """Webový přehled uložených fotek (stránka vyžaduje přihlášení přes /api/v1/auth/login)."""
+    """Webový přehled všech uložených fotek (vyžaduje přihlášení přes /api/v1/auth/login)."""
     return FileResponse(
         Path(__file__).parent / "static" / "history.html",
         headers={"Cache-Control": "no-store"},
@@ -295,6 +330,32 @@ def test_page():
     return FileResponse(Path(__file__).parent / "static" / "test.html")
 
 
+@app.post("/api/v1/admin/apk-link")
+def create_apk_download_link(_: str = Depends(require_user)):
+    """Vrátí krátkodobý podepsaný odkaz ke stažení Android aplikace (jen pro přihlášeného admina)."""
+    apk_path = storage.base_dir / "Recycle_AI.apk"
+    if not apk_path.is_file():
+        raise HTTPException(status_code=404, detail="Instalační balíček pro Android zatím není dostupný.")
+    token = storage.make_download_token(ttl_seconds=120)
+    return {"url": f"/download/recycle-ai.apk?dt={token}"}
+
+
+@app.get("/download/recycle-ai.apk", include_in_schema=False)
+def download_apk(request: Request, dt: Optional[str] = None):
+    """Stažení nativní Android aplikace (.apk) – jen pro přihlášeného admina."""
+    if not get_optional_user(request) and not storage.verify_download_token(dt):
+        raise HTTPException(status_code=401, detail="Pro stažení aplikace se musíš přihlásit jako admin.")
+    apk_path = storage.base_dir / "Recycle_AI.apk"
+    if not apk_path.is_file():
+        raise HTTPException(status_code=404, detail="Instalační balíček pro Android zatím není dostupný.")
+    return FileResponse(
+        apk_path,
+        media_type="application/vnd.android.package-archive",
+        filename="Recycle_AI.apk",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get("/api/v1/health")
 def health():
     return {
@@ -305,7 +366,7 @@ def health():
     }
 
 
-# --- Autentizace ---
+# --- Autentizace a nastavení (jen pro přihlášené) ---
 
 
 @app.post("/api/v1/auth/login", response_model=AuthStatusOut)
@@ -366,8 +427,9 @@ def update_admin_settings(body: AdminSettingsIn, _: str = Depends(require_user))
 
 @app.post("/api/v1/recognize", response_model=RecognitionResponse)
 async def recognize(
+    request: Request,
+    response: Response,
     image: UploadFile = File(...),
-    user: Optional[str] = Depends(get_optional_user),
 ):
     data = await image.read()
     _validate_image(image, data)
@@ -400,8 +462,10 @@ async def recognize(
         for d in dets[:10]
     ]
 
+    visitor_id = _ensure_visitor_id(request, response)
     scan_id: Optional[int] = None
     place_token: Optional[str] = None
+
     if storage.get_save_photos():
         try:
             rec = await run_in_threadpool(
@@ -419,11 +483,10 @@ async def recognize(
                 has_places=cat.has_places,
                 box=top_box,
                 detections=[d.model_dump() for d in det_list],
+                visitor_id=visitor_id,
             )
-            saved_id = rec["id"]
-            place_token = storage.make_place_token(saved_id)
-            if user:
-                scan_id = saved_id
+            scan_id = rec["id"]
+            place_token = storage.make_place_token(scan_id)
         except Exception:
             pass
 
@@ -437,12 +500,13 @@ async def recognize(
         model=model.name,
         scan_id=scan_id,
         place_token=place_token,
+        visitor_id=visitor_id,
     )
 
 
 @app.post("/api/v1/scans/place")
 def attach_place_with_token(body: AttachPlaceIn):
-    """Dovolí appce doplnit navržené nejbližší místo k právě pořízenému skenu bez přístupu k historii."""
+    """Dovolí appce doplnit navržené nejbližší místo k právě pořízenému skenu."""
     scan_id = storage.verify_place_token(body.place_token)
     if scan_id is None:
         raise HTTPException(status_code=403, detail="Neplatný nebo vypršelý token.")
@@ -467,10 +531,11 @@ def nearest_places(
     lat: float = Query(..., ge=-90, le=90),
     lon: float = Query(..., ge=-180, le=180),
     limit: int = Query(5, ge=1, le=50),
+    max_distance_m: int = Query(30_000, ge=0, le=200_000),
 ):
     if category not in CATEGORIES:
         raise HTTPException(status_code=404, detail=f"Neznámá kategorie: {category}")
-    found = places.nearest(category, lat, lon, limit)
+    found = places.nearest(category, lat, lon, limit, max_distance_m=max_distance_m or None)
     return PlacesResponse(
         category=category,
         places=[Place(**{k: p[k] for k in Place.model_fields}) for p in found],
@@ -478,29 +543,50 @@ def nearest_places(
     )
 
 
-# --- Chráněné API přehledu (pouze přihlášený uživatel) ---
+# --- Přehled nafocených obalů (návštěvník = jen své, přihlášený = vše) ---
 
 
 @app.get("/api/v1/history", response_model=HistoryListResponse)
 def list_history(
+    request: Request,
     category: Optional[str] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    _: str = Depends(require_user),
+    user: Optional[str] = Depends(get_optional_user),
 ):
     if category and category not in CATEGORIES:
         raise HTTPException(status_code=404, detail=f"Neznámá kategorie: {category}")
-    rows, total, counts = storage.list_scans(category=category, limit=limit, offset=offset)
+
+    if user:
+        rows, total, counts = storage.list_scans(category=category, limit=limit, offset=offset)
+        return HistoryListResponse(
+            items=[_scan_out(r) for r in rows],
+            total=total,
+            counts=counts,
+            scope="all",
+            save_photos=storage.get_save_photos(),
+        )
+
+    visitor_id = _extract_visitor_id(request)
+    rows, total, counts = storage.list_scans(
+        category=category,
+        visitor_id=visitor_id,
+        only_visitor=True,
+        limit=limit,
+        offset=offset,
+    )
     return HistoryListResponse(
         items=[_scan_out(r) for r in rows],
         total=total,
         counts=counts,
-        save_photos=storage.get_save_photos(),
+        scope="own",
     )
 
 
 @app.post("/api/v1/history", response_model=ScanRecordOut, status_code=201)
 async def create_history_entry(
+    request: Request,
+    response: Response,
     image: UploadFile = File(...),
     payload: str = Form(...),
     _: str = Depends(require_user),
@@ -520,6 +606,7 @@ async def create_history_entry(
             status_code=400, detail=f"Neznámá navržená kategorie: {parsed.user_category}"
         )
 
+    visitor_id = _ensure_visitor_id(request, response)
     cat = _category(parsed.category_key)
     try:
         rec = await run_in_threadpool(
@@ -540,6 +627,7 @@ async def create_history_entry(
             nearest_place=parsed.nearest_place.model_dump() if parsed.nearest_place else None,
             user_category=parsed.user_category,
             user_note=parsed.user_note,
+            visitor_id=visitor_id,
         )
     except Exception:
         raise HTTPException(status_code=400, detail="Fotku se nepodařilo uložit")
@@ -548,15 +636,28 @@ async def create_history_entry(
 
 
 @app.get("/api/v1/history/{scan_id}", response_model=ScanRecordOut)
-def get_history_entry(scan_id: int, _: str = Depends(require_user)):
+def get_history_entry(
+    scan_id: int,
+    request: Request,
+    user: Optional[str] = Depends(get_optional_user),
+):
     rec = storage.get_scan(scan_id)
-    if rec is None:
+    if rec is None or not _can_access_scan(rec, user, _extract_visitor_id(request)):
         raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
     return _scan_out(rec)
 
 
 @app.patch("/api/v1/history/{scan_id}", response_model=ScanRecordOut)
-def update_history_entry(scan_id: int, body: ScanUpdateIn, _: str = Depends(require_user)):
+def update_history_entry(
+    scan_id: int,
+    body: ScanUpdateIn,
+    request: Request,
+    user: Optional[str] = Depends(get_optional_user),
+):
+    existing = storage.get_scan(scan_id)
+    if existing is None or not _can_access_scan(existing, user, _extract_visitor_id(request)):
+        raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
+
     fields = body.model_fields_set
     if "user_category" in fields and body.user_category and body.user_category not in CATEGORIES:
         raise HTTPException(
@@ -578,14 +679,27 @@ def update_history_entry(scan_id: int, body: ScanUpdateIn, _: str = Depends(requ
 
 
 @app.delete("/api/v1/history/{scan_id}")
-def delete_history_entry(scan_id: int, _: str = Depends(require_user)):
-    if not storage.delete_scan(scan_id):
+def delete_history_entry(
+    scan_id: int,
+    request: Request,
+    user: Optional[str] = Depends(get_optional_user),
+):
+    existing = storage.get_scan(scan_id)
+    if existing is None or not _can_access_scan(existing, user, _extract_visitor_id(request)):
         raise HTTPException(status_code=404, detail="Záznam nebyl nalezen")
+    storage.delete_scan(scan_id)
     return {"deleted": True, "id": scan_id}
 
 
 @app.get("/api/v1/history/{scan_id}/image")
-def get_history_image(scan_id: int, _: str = Depends(require_user)):
+def get_history_image(
+    scan_id: int,
+    request: Request,
+    user: Optional[str] = Depends(get_optional_user),
+):
+    rec = storage.get_scan(scan_id)
+    if rec is None or not _can_access_scan(rec, user, _extract_visitor_id(request)):
+        raise HTTPException(status_code=404, detail="Fotka nebyla nalezena")
     path = storage.get_image_path(scan_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Fotka nebyla nalezena")
