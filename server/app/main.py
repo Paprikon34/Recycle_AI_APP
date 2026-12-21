@@ -17,7 +17,7 @@ Veřejná část (pro každého bez přihlášení):
                                       – nepřihlášený jen ke svým vlastním záznamům, přihlášený ke všem
 
 Autentizace a správa (nastavení ukládání, výchozí model, doučování ViT a webový přehled /prehled):
-  POST   /api/v1/auth/login           – přihlášení (nastaví HttpOnly cookie + vrátí token)
+  POST   /api/v1/auth/login           – přihlášení (cookie + token; max 5 chybných pokusů/h z jedné IP)
   POST   /api/v1/auth/logout          – odhlášení
   GET    /api/v1/auth/me              – stav přihlášení, ukládání fotek a výchozí model
   GET/PATCH /api/v1/admin/settings    – zapnutí/vypnutí ukládání fotek a výchozí model (vit|yolo)
@@ -27,6 +27,7 @@ Autentizace a správa (nastavení ukládání, výchozí model, doučování ViT
 """
 
 import asyncio
+import ipaddress
 import json
 import os
 import re
@@ -151,6 +152,20 @@ def _can_access_scan(rec: dict, user: Optional[str], visitor_id: Optional[str]) 
 def _is_https(request: Request) -> bool:
     proto = request.headers.get("x-forwarded-proto", request.url.scheme)
     return proto == "https"
+
+
+def _login_client(request: Request) -> str:
+    """Klíč pro omezení přihlášení: IPv4 adresa, u IPv6 celá síť /64 (tu má jeden uživatel)."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network((int(ip), 64), strict=False))
+    return host
 
 
 class CategoryOut(BaseModel):
@@ -413,11 +428,20 @@ def health():
 
 @app.post("/api/v1/auth/login", response_model=AuthStatusOut)
 async def login(body: LoginIn, request: Request, response: Response):
+    client = _login_client(request)
+    wait_s = storage.reserve_login_attempt(client)
+    if wait_s:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Příliš mnoho neúspěšných pokusů. Zkus to znovu za {(wait_s + 59) // 60} min.",
+            headers={"Retry-After": str(wait_s)},
+        )
     username = storage.authenticate_user(body.username, body.password)
     if not username:
         await asyncio.sleep(0.4)
         raise HTTPException(status_code=401, detail="Neplatné uživatelské jméno nebo heslo.")
 
+    storage.clear_login_attempts(client)
     token = storage.create_session(username)
     response.set_cookie(
         key=SESSION_COOKIE,

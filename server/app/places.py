@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from .waste_guide import CATEGORIES
+from .waste_guide import CATEGORIES, OSTRAVA_EXTRA_OSM
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "places.json"
 DEFAULT_MAX_DISTANCE_M = 30_000  # 30 km – nezobrazovat nesmyslně vzdálená místa přes půl republiky
@@ -178,7 +178,10 @@ class Places:
             return False
         if place["kind"] in ("centre", "pharmacy"):
             return True  # sběrný dvůr bere (skoro) všechno, lékárna léky
-        return any(a in place["accepts"] for a in cat["osm"])
+        accepted = cat["osm"]
+        if "ostrava" in place["address"].lower():
+            accepted = accepted + OSTRAVA_EXTRA_OSM.get(category, [])
+        return any(a in place["accepts"] for a in accepted)
 
     def _fetch_live_around(self, lat: float, lon: float, radius_m: int) -> List[Dict]:
         # Zaokrouhlení na ~2 km buňky pro efektivní cache při přepínání kategorií

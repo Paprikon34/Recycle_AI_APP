@@ -13,6 +13,7 @@ import os
 import secrets
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,6 +25,8 @@ DEFAULT_STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
 MAX_STORED_EDGE = 1280
 JPEG_QUALITY = 82
 SESSION_TTL_DAYS = 30
+MAX_LOGIN_FAILURES = 5
+LOGIN_WINDOW_S = 3600
 
 
 def hash_password(password: str) -> str:
@@ -149,6 +152,9 @@ class ScanStorage:
                 )
                 """
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS login_failures (client TEXT NOT NULL, at REAL NOT NULL)"
+            )
 
     def _load_or_create_secret(self) -> bytes:
         env_secret = os.getenv("SESSION_SECRET")
@@ -235,6 +241,27 @@ class ScanStorage:
         if row is None or not verify_password(password, row["password_hash"]):
             return None
         return row["username"]
+
+    def reserve_login_attempt(self, client: str, now: Optional[float] = None) -> int:
+        """Započítá pokus o přihlášení. Vrátí 0, nebo počet sekund do dalšího povoleného pokusu.
+
+        Pokus se počítá předem, aby limit nešel obejít souběžnými požadavky;
+        úspěšné přihlášení ho smaže přes clear_login_attempts().
+        """
+        now = time.time() if now is None else now
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM login_failures WHERE at <= ?", (now - LOGIN_WINDOW_S,))
+            count, oldest = conn.execute(
+                "SELECT COUNT(*), MIN(at) FROM login_failures WHERE client = ?", (client,)
+            ).fetchone()
+            if count >= MAX_LOGIN_FAILURES:
+                return max(1, int(oldest + LOGIN_WINDOW_S - now) + 1)
+            conn.execute("INSERT INTO login_failures (client, at) VALUES (?, ?)", (client, now))
+        return 0
+
+    def clear_login_attempts(self, client: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM login_failures WHERE client = ?", (client,))
 
     def create_session(self, username: str) -> str:
         token = secrets.token_urlsafe(32)

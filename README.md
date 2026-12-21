@@ -30,8 +30,8 @@ Nativní mobilní i webová aplikace (Android, iOS, Web – Flutter):
 - **Přepínání modelu v aplikaci:** v **Nastavení** (`/app/`), na přehledu `/prehled` i v `/test` lze za běhu přepínat mezi modely **ViT** a **YOLO**. Každý záznam v přehledu i na obrazovce výsledku nese štítek použitého modelu (`Model: ViT` / `Model: YOLO`).
 - **Okamžité doučování modelu ViT:** přihlášený administrátor může v `/prehled` i v detailu záznamu v `/app/` kliknout na **🎓 Doučit ViT** – server uloží SigLIP 2 embedding schválené fotky do SQLite (`vit_examples`) a ViT začne podobné obaly rozpoznávat okamžitě bez přetrénování. Podrobnosti a další možnosti trénování obou modelů viz **[DOUCOVANI_AI.md](DOUCOVANI_AI.md)**.
 - Původní model `YOLO11n-cls` (`server/models/waste.pt`) zůstává v repozitáři jako volitelný rychlý backend (`MODEL_BACKEND=yolo`). Trénovací postup a zdroj datasetu jsou v [server/training/README.md](server/training/README.md).
-- **K ověření:** Ověřit pravidla třídění s OZO Ostrava (např. kam patří nápojové kartony a kovy), viz
-  `server/app/waste_guide.py`.
+- **Pravidla třídění:** kovové obaly a nápojové kartony patří v Ostravě do žlutého kontejneru (vyhláška č. 12/2021).
+  V jiných obcích se pravidla můžou lišit, viz `server/app/waste_guide.py`.
 
 ## Spuštění
 
@@ -41,7 +41,7 @@ Nativní mobilní i webová aplikace (Android, iOS, Web – Flutter):
 >
 > Níže je stručná verze pro vývojáře.
 
-Potřebuješ: Git, [Python 3.9+](https://www.python.org/downloads/) a [Flutter](https://docs.flutter.dev/get-started/install).
+Potřebuješ: Git, [Python 3.9+](https://www.python.org/downloads/) (pro veřejný server 3.11+, starší nemá opravené knihovny) a [Flutter](https://docs.flutter.dev/get-started/install).
 Příkazy jsou pro Mac/Linux, rozdíly pro Windows jsou vždy pod nimi.
 
 ### 1. Spustit server (AI + mapa)

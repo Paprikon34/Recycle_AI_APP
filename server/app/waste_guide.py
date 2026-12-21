@@ -7,7 +7,7 @@ CATEGORIES: kam s tím. "osm" = hodnoty recycling:* z OpenStreetMap, podle kter�
             hledáme nejbližší místo (viz places.py). Sběrné dvory berou všechno kromě léků.
 
 POZOR: Pravidla se liší podle obce (např. kam patří nápojové kartony a kovy).
-Ověřit u OZO Ostrava / na webu města a případně upravit "osm".
+Texty platí pro Ostravu; její výjimky pro mapu jsou v OSTRAVA_EXTRA_OSM.
 """
 
 from typing import Dict, List, Optional, TypedDict
@@ -49,17 +49,17 @@ CATEGORIES: Dict[str, Category] = {
     },
     "kovy": {
         "name": "Kovy",
-        "bin": "Kontejner na kovy",
-        "tip": "Prázdné plechovky, konzervy a kovové obaly patří do šedého kontejneru na kovy (v některých obcích se třídí společně do žlutého).",
-        "color": "#9E9E9E",
-        "osm": ["cans", "scrap_metal", "aluminium"],
+        "bin": "Žlutý kontejner (v Ostravě)",
+        "tip": "Prázdné plechovky, konzervy a kovové obaly patří v Ostravě do žlutého kontejneru na plast. Jinde mohou mít vlastní šedý kontejner – řiď se nápisem na nádobě. Obaly od barev a chemikálií odvez na sběrný dvůr.",
+        "color": "#F5C518",
+        "osm": ["cans", "scrap_metal", "aluminium", "metal_packaging", "small_metal"],
         "kinds": ["container", "centre"],
     },
     "kartony": {
         "name": "Nápojové kartony",
-        "bin": "Kontejner na nápojové kartony",
-        "tip": "Prázdný a sešlápnutý nápojový karton od mléka nebo džusu vhoď do kontejneru na nápojové kartony.",
-        "color": "#FB8C00",
+        "bin": "Žlutý kontejner (v Ostravě)",
+        "tip": "Prázdný a sešlápnutý karton od mléka nebo džusu patří v Ostravě do žlutého kontejneru na plast. Jinde mohou mít vlastní kontejner na nápojové kartony – řiď se nápisem na nádobě.",
+        "color": "#F5C518",
         "osm": ["beverage_cartons", "cartons"],
         "kinds": ["container", "centre"],
     },
@@ -135,6 +135,14 @@ CATEGORIES: Dict[str, Category] = {
         "osm": [],
         "kinds": [],
     },
+}
+
+# Ostrava: nádoba PLAST (žlutá, nebo černá se žlutým víkem) je i na nápojové kartony a kovové
+# obaly (vyhláška č. 12/2021). V OSM to u kontejnerů většinou chybí, proto tam pro tyto
+# kategorie bereme i kontejnery na plast (viz places.py).
+OSTRAVA_EXTRA_OSM: Dict[str, List[str]] = {
+    "kovy": CATEGORIES["plast"]["osm"],
+    "kartony": CATEGORIES["plast"]["osm"],
 }
 
 # label od AI -> (český název, kategorie)
