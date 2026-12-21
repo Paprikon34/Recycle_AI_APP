@@ -41,7 +41,7 @@ Nativní mobilní i webová aplikace (Android, iOS, Web – Flutter):
 >
 > Níže je stručná verze pro vývojáře.
 
-Potřebuješ: Git, [Python 3.9+](https://www.python.org/downloads/) (pro veřejný server 3.11+, starší nemá opravené knihovny) a [Flutter](https://docs.flutter.dev/get-started/install).
+Potřebuješ: Git, [Python 3.11+](https://www.python.org/downloads/) (doporučeno 3.12) a [Flutter](https://docs.flutter.dev/get-started/install).
 Příkazy jsou pro Mac/Linux, rozdíly pro Windows jsou vždy pod nimi.
 
 ### 1. Spustit server (AI + mapa)

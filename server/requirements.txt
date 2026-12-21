@@ -1,12 +1,8 @@
-# Python 3.11+ (server, Docker): verze s opravenými zranitelnostmi.
-fastapi==0.168.4 ; python_version >= "3.11"
-starlette==1.11.2 ; python_version >= "3.11"
-uvicorn[standard]==0.58.0 ; python_version >= "3.11"
-python-multipart==0.0.37 ; python_version >= "3.11"
-# Starší Python (např. 3.9 předinstalovaný na Macu): jen pro spuštění na vlastním počítači.
-fastapi==0.115.6 ; python_version < "3.11"
-uvicorn[standard]==0.32.1 ; python_version < "3.11"
-python-multipart==0.0.20 ; python_version < "3.11"
+# Vyžaduje Python 3.11+ (doporučeno 3.12).
+fastapi==0.168.4
+starlette==1.11.2
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
 pillow>=10.0
 open-clip-torch>=3.0.0     # ViT / SigLIP 2 (výchozí model)
 transformers>=4.48.0       # tokenizer pro SigLIP 2 (stáhne kompatibilní tokenizers)

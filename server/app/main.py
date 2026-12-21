@@ -521,7 +521,7 @@ async def recognize(
     image: UploadFile = File(...),
     model_form: Optional[str] = Form(None, alias="model"),
 ):
-    data = await image.read()
+    data = await image.read(MAX_IMAGE_BYTES + 1)
     _validate_image(image, data)
 
     requested = (model_form or request.query_params.get("model") or "").strip().lower()
@@ -754,7 +754,7 @@ async def create_history_entry(
     payload: str = Form(...),
     _: str = Depends(require_user),
 ):
-    data = await image.read()
+    data = await image.read(MAX_IMAGE_BYTES + 1)
     _validate_image(image, data)
 
     try:

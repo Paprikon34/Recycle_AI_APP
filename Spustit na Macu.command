@@ -28,13 +28,23 @@ if curl -s -o /dev/null "http://localhost:$PORT/api/v1/health"; then
   exit 0
 fi
 
-# 1) Python (na Macu je součástí „vývojářských nástrojů“ od Applu)
-if ! python3 --version >/dev/null 2>&1; then
-  echo "Chybí Python. Otevře se okno s instalací vývojářských nástrojů od Applu:"
-  echo "  klikni na „Instalovat“, počkej na dokončení a pak tento soubor spusť znovu."
-  xcode-select --install >/dev/null 2>&1
+# 1) Python 3.11+ (doporučeno 3.12)
+PY=""
+for cand in python3.12 python3.11 python3.13 /opt/homebrew/bin/python3.12 /usr/local/bin/python3.12 python3; do
+  if command -v "$cand" >/dev/null 2>&1; then
+    if "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+      PY="$cand"
+      break
+    fi
+  fi
+done
+
+if [ -z "$PY" ]; then
+  echo "Chybí Python 3.11 nebo novější (systémový Python na Macu je příliš starý)."
+  echo "  1. Stáhni a nainstaluj Python 3.12 z: https://www.python.org/downloads/macos/"
+  echo "  2. Pak tento soubor spusť znovu."
   read -r -p "Stiskni Enter pro zavření…"
-  exit 0
+  exit 1
 fi
 
 # 2) Knihovny pro AI (jen poprvé)
@@ -42,7 +52,7 @@ if [ ! -f .venv/.nainstalovano ]; then
   echo "První spuštění: instaluji knihovny pro AI."
   echo "Trvá to 10–20 minut a stahuje se asi 1 GB. Okno nezavírej."
   echo
-  python3 -m venv .venv || fail "Nepodařilo se vytvořit prostředí pro Python."
+  "$PY" -m venv .venv || fail "Nepodařilo se vytvořit prostředí pro Python."
   .venv/bin/python -m pip install --upgrade pip || fail "Nepodařilo se aktualizovat pip. Jsi připojený k internetu?"
   .venv/bin/python -m pip install -r requirements.txt || fail "Instalace knihoven selhala. Jsi připojený k internetu?"
   touch .venv/.nainstalovano

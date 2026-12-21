@@ -115,6 +115,7 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
 
 #### Mac
 
+**Git:**
 1. Do terminálu napiš:
    ```
    xcode-select --install
@@ -122,12 +123,16 @@ Terminál je okno, do kterého se píšou příkazy. Všechno v tomhle návodu s
 2. Objeví se okno s dotazem na instalaci vývojářských nástrojů. Klikni **Instalovat** a pak **Souhlasím**.
    Instalace trvá 5–15 minut.
    - Pokud terminál napíše `command line tools are already installed`, už je máš a můžeš pokračovat.
-3. Až instalace skončí, ověř to. Napiš:
+
+**Python 3.12:**
+1. Otevři https://www.python.org/downloads/macos/ a stáhni **Python 3.12** (verze 3.12 je ověřená volba; systémový Python 3.9 na Macu už je zastaralý).
+2. Spusť stažený `.pkg` instalátor a projdi instalaci až do konce.
+3. Zavři Terminál, otevři ho znovu a ověř instalaci:
    ```
    git --version
    python3 --version
    ```
-   **Máš vidět** něco jako `git version 2.39.5` a `Python 3.9.6` (čísla se můžou lišit).
+   **Máš vidět** něco jako `git version 2.39.5` a `Python 3.12.8` (čísla se můžou lišit, potřeba je Python 3.11+).
 
 #### Windows
 
