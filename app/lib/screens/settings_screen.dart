@@ -297,7 +297,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             ListTile(
               title: Text('Verze'),
-              trailing: Text('0.1.0'),
+              trailing: Text('0.3.0'),
             ),
           ]),
         ],

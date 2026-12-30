@@ -46,6 +46,8 @@ class _ResultScreenState extends State<ResultScreen> {
   final _noteCtrl = TextEditingController();
   bool _saving = false;
   bool _noteSaved = false;
+  bool _markingNotWaste = false;
+  bool _markedNotWaste = false;
 
   @override
   void initState() {
@@ -150,6 +152,36 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
+  Future<void> _markAsNotWaste() async {
+    if (_markingNotWaste) return;
+    setState(() => _markingNotWaste = true);
+    try {
+      var id = _scanId;
+      if (id == null) {
+        final nearest = _places?.places.isNotEmpty == true ? _places!.places.first : null;
+        final saved = await widget.api.saveHistory(
+          photo: widget.photo,
+          result: widget.result,
+          nearestPlace: nearest,
+          userNote: 'Označeno jako není odpad',
+        );
+        id = saved.id;
+        if (mounted) setState(() => _scanId = id);
+      }
+      await widget.api.approveVitExample(id, 'not_waste');
+      if (!mounted) return;
+      setState(() => _markedNotWaste = true);
+      widget.onSaved?.call();
+      _snack('Uloženo – model ViT se naučil, že tohle není odpad.');
+    } on ApiException catch (e) {
+      _snack(e.message);
+    } catch (_) {
+      _snack('Nepodařilo se uložit příklad „Není odpad“.');
+    } finally {
+      if (mounted) setState(() => _markingNotWaste = false);
+    }
+  }
+
   void _snack(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -196,6 +228,10 @@ class _ResultScreenState extends State<ResultScreen> {
                 if (_noteSaved) setState(() => _noteSaved = false);
               },
               onSave: _saveOrUpdate,
+              showNotWaste: widget.api.isLoggedIn,
+              markingNotWaste: _markingNotWaste,
+              markedNotWaste: _markedNotWaste,
+              onMarkNotWaste: _markAsNotWaste,
             ),
           ],
           const SizedBox(height: 24),
@@ -377,6 +413,10 @@ class _SaveAndFeedbackCard extends StatelessWidget {
   final ValueChanged<String?> onCategoryChanged;
   final ValueChanged<String> onNoteChanged;
   final VoidCallback onSave;
+  final bool showNotWaste;
+  final bool markingNotWaste;
+  final bool markedNotWaste;
+  final VoidCallback? onMarkNotWaste;
 
   const _SaveAndFeedbackCard({
     required this.saved,
@@ -388,6 +428,10 @@ class _SaveAndFeedbackCard extends StatelessWidget {
     required this.onCategoryChanged,
     required this.onNoteChanged,
     required this.onSave,
+    this.showNotWaste = false,
+    this.markingNotWaste = false,
+    this.markedNotWaste = false,
+    this.onMarkNotWaste,
   });
 
   @override
@@ -480,6 +524,28 @@ class _SaveAndFeedbackCard extends StatelessWidget {
                       : 'Uložit do přehledu',
                 ),
               ),
+              if (showNotWaste && onMarkNotWaste != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: scheme.error,
+                    side: BorderSide(color: scheme.error.withValues(alpha: 0.45)),
+                  ),
+                  onPressed: (markingNotWaste || markedNotWaste) ? null : onMarkNotWaste,
+                  icon: markingNotWaste
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(markedNotWaste ? Icons.check_circle_outline : Icons.block),
+                  label: Text(
+                    markedNotWaste
+                        ? 'Označeno jako „Není odpad“ ✓'
+                        : 'Není odpad (doučit ViT)',
+                  ),
+                ),
+              ],
             ],
           ),
         ),

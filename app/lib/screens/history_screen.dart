@@ -190,13 +190,113 @@ class HistoryScreenState extends State<HistoryScreen> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         itemCount: items.length,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (_, i) => _ScanCard(
-          api: widget.api,
-          item: items[i],
-          onTap: () => _openDetail(items[i]),
-        ),
+        itemBuilder: (_, i) {
+          final item = items[i];
+          return Dismissible(
+            key: ValueKey('scan-${item.id}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              decoration: BoxDecoration(
+                color: scheme.error,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.delete_outline, color: scheme.onError),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Smazat',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.onError,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            confirmDismiss: (_) => _confirmAndDelete(item),
+            onDismissed: (_) => _onItemDismissed(item),
+            child: _ScanCard(
+              api: widget.api,
+              item: item,
+              onTap: () => _openDetail(item),
+            ),
+          );
+        },
       ),
     );
+  }
+
+  Future<bool> _confirmAndDelete(ScanRecord item) async {
+    if (item.vitApproved) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Smazat doučenou fotku?'),
+          content: const Text(
+            'Tahle fotka slouží pro doučení modelu ViT. Jejím smazáním ji model zapomene.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Zrušit'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Smazat'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return false;
+    }
+    try {
+      await widget.api.deleteHistory(item.id);
+      return true;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nepodařilo se záznam smazat.')),
+        );
+      }
+      return false;
+    }
+  }
+
+  void _onItemDismissed(ScanRecord item) {
+    final page = _page;
+    if (page != null) {
+      final nextItems = page.items.where((e) => e.id != item.id).toList();
+      final nextCounts = Map<String, int>.from(page.counts);
+      final cur = nextCounts[item.category.key] ?? 0;
+      if (cur <= 1) {
+        nextCounts.remove(item.category.key);
+      } else {
+        nextCounts[item.category.key] = cur - 1;
+      }
+      setState(() {
+        _page = HistoryPage(
+          items: nextItems,
+          total: (page.total - 1).clamp(0, page.total),
+          counts: nextCounts,
+          scope: page.scope,
+          vitExamplesCount: item.vitApproved
+              ? (page.vitExamplesCount - 1).clamp(0, page.vitExamplesCount)
+              : page.vitExamplesCount,
+        );
+      });
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Záznam byl smazán.')),
+    );
+    reload();
   }
 }
 
@@ -364,11 +464,15 @@ class _ScanCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '🎓 Doučeno pro ViT: ${item.vitLabelName ?? item.vitLabel ?? ''}',
+                          item.vitLabel == 'not_waste'
+                              ? '🚫 Doučeno pro ViT: Není odpad'
+                              : '🎓 Doučeno pro ViT: ${item.vitLabelName ?? item.vitLabel ?? ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: const Color(0xFF17633F),
+                            color: item.vitLabel == 'not_waste'
+                                ? scheme.error
+                                : const Color(0xFF17633F),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -444,14 +548,24 @@ class _ScanDetailSheetState extends State<_ScanDetailSheet> {
     return widget.labels.isNotEmpty ? widget.labels.first.key : widget.item.label;
   }
 
-  Future<void> _approveVit() async {
+  Future<void> _approveVit([String? overrideLabel]) async {
+    final targetLabel = overrideLabel ?? _vitLabel;
     setState(() => _busyVit = true);
     try {
-      await widget.api.approveVitExample(widget.item.id, _vitLabel);
+      await widget.api.approveVitExample(widget.item.id, targetLabel);
       if (mounted) {
-        setState(() => _vitApproved = true);
+        setState(() {
+          _vitLabel = targetLabel;
+          _vitApproved = true;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Fotka byla uložena pro okamžité doučení ViT.')),
+          SnackBar(
+            content: Text(
+              targetLabel == 'not_waste'
+                  ? 'Hotovo – model ViT se naučil, že tohle není odpad.'
+                  : 'Fotka byla uložena pro okamžité doučení ViT.',
+            ),
+          ),
         );
         Navigator.pop(context, true);
       }
@@ -725,6 +839,20 @@ class _ScanDetailSheetState extends State<_ScanDetailSheet> {
                           ),
                         ],
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: scheme.error,
+                        side: BorderSide(color: scheme.error.withValues(alpha: 0.45)),
+                      ),
+                      onPressed: _busyVit ? null : () => _approveVit('not_waste'),
+                      icon: const Icon(Icons.block),
+                      label: Text(
+                        (_vitApproved && _vitLabel == 'not_waste')
+                            ? 'Označeno jako „Není odpad“ ✓'
+                            : 'Není odpad',
+                      ),
                     ),
                   ],
                 ),

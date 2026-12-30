@@ -1,7 +1,7 @@
 name: recycle_ai
 description: "Recycle AI – vyfoť odpad a zjisti, kam patří."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.3.0+3
 
 environment:
   sdk: '>=3.6.0 <4.0.0'   # Flutter 3.27+

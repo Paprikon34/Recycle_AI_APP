@@ -262,6 +262,11 @@
     color: var(--accent);
     border: 1px solid rgba(23, 99, 63, 0.35);
   }
+  .vit-approved-pill.not-waste {
+    background: rgba(198, 40, 40, 0.14);
+    color: var(--danger);
+    border-color: rgba(198, 40, 40, 0.35);
+  }
   .btn.vit-btn {
     color: var(--accent);
     border-color: rgba(23, 99, 63, 0.35);
@@ -269,6 +274,16 @@
   }
   .btn.vit-btn.active {
     background: var(--accent);
+    color: #fff;
+    border-color: transparent;
+  }
+  .btn.not-waste-btn {
+    color: var(--danger);
+    border-color: rgba(198, 40, 40, 0.35);
+    background: rgba(198, 40, 40, 0.07);
+  }
+  .btn.not-waste-btn.active {
+    background: var(--danger);
     color: #fff;
     border-color: transparent;
   }
@@ -614,7 +629,7 @@ function renderItems(items) {
 
           <div class="pill-row">
             <span class="model-pill ${mi.kind}" title="${esc(mi.full)}">🤖 ${esc(mi.label)}</span>
-            ${item.vit_approved ? `<span class="vit-approved-pill" title="Použito pro okamžité doučení modelu ViT">🎓 Doučeno ViT: ${esc(item.vit_label_name || item.vit_label)}</span>` : ''}
+            ${item.vit_approved ? `<span class="vit-approved-pill ${item.vit_label === 'not_waste' ? 'not-waste' : ''}" title="Použito pro okamžité doučení modelu ViT">${item.vit_label === 'not_waste' ? '🚫 Není odpad (ViT)' : `🎓 Doučeno ViT: ${esc(item.vit_label_name || item.vit_label)}`}</span>` : ''}
           </div>
 
           <div class="bin-box" style="border-left-color:${esc(c.color)}">
@@ -631,8 +646,11 @@ function renderItems(items) {
           ${userHtml}
 
           <div class="actions">
-            <button class="btn vit-btn ${item.vit_approved ? 'active' : ''}" type="button" data-vit="${item.id}">
-              ${item.vit_approved ? '🎓 Doučeno ViT' : '🎓 Doučit ViT'}
+            <button class="btn vit-btn ${item.vit_approved && item.vit_label !== 'not_waste' ? 'active' : ''}" type="button" data-vit="${item.id}">
+              ${item.vit_approved && item.vit_label !== 'not_waste' ? '🎓 Doučeno ViT' : '🎓 Doučit ViT'}
+            </button>
+            <button class="btn not-waste-btn ${item.vit_approved && item.vit_label === 'not_waste' ? 'active' : ''}" type="button" data-not-waste="${item.id}">
+              ${item.vit_approved && item.vit_label === 'not_waste' ? '🚫 Není odpad ✓' : '🚫 Není odpad'}
             </button>
             <button class="btn" type="button" data-edit="${item.id}">✏️ Upravit návrh</button>
             <button class="btn danger" type="button" data-del="${item.id}">🗑 Smazat</button>
@@ -668,6 +686,24 @@ function renderItems(items) {
       $('vitRemoveBtn').classList.toggle('hidden', !it.vit_approved);
       $('vitSaveBtn').textContent = it.vit_approved ? 'Uložit nový štítek' : 'Schválit a doučit ViT';
       $('vitModal').showModal();
+    });
+  });
+
+  $('content').querySelectorAll('[data-not-waste]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.notWaste;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/v1/admin/vit-examples/${id}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ label: 'not_waste' })
+        });
+        if (res.status === 401) { showLogin('Relace vypršela.'); return; }
+        await load();
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 

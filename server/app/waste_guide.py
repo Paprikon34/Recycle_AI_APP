@@ -170,6 +170,23 @@ LABELS: Dict[str, tuple] = {
 }
 
 
+# Speciální trénovací štítek pro fotky, které nejsou odpad (doučení filtru v modelu ViT)
+NOT_WASTE_LABEL = "not_waste"
+NOT_WASTE_NAME = "Není odpad"
+
+
 def get_label(label: str) -> Optional[tuple]:
     """(název, klíč kategorie) nebo None, pokud label neznáme."""
     return LABELS.get(label)
+
+
+def get_trainable_label_name(label: str) -> Optional[str]:
+    """Český název štítku pro doučování ViT (včetně speciálního 'not_waste')."""
+    if label == NOT_WASTE_LABEL:
+        return NOT_WASTE_NAME
+    info = LABELS.get(label)
+    return info[0] if info else None
+
+
+def is_trainable_label(label: str) -> bool:
+    return label in LABELS or label == NOT_WASTE_LABEL

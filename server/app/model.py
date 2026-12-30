@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageOps
 
-from .waste_guide import LABELS
+from .waste_guide import LABELS, NOT_WASTE_LABEL, is_trainable_label
 
 # COCO třída -> náš label ve waste_guide.py (jen záložní převod pro předtrénovaný COCO YOLO).
 COCO_TO_WASTE: Dict[str, str] = {
@@ -64,7 +64,56 @@ VIT_PROMPTS: List[Tuple[str, str]] = [
     ("greasy_pizza_box", "a photo of a greasy stained pizza box"),
     ("trash", "a photo of mixed non-recyclable household trash or dirty greasy food wrapper"),
     ("trash", "a photo of cooked meal leftovers on a plate"),
+    ("trash", "a photo of a broken plastic toy, colorful plastic object or small household item"),
 ]
+
+# Negativní popisy věcí, které NEJSOU odpad (pro filtr „kravin“ v SigLIP 2).
+# Pozn.: u ruky záměrně zdůrazňujeme „empty / holding nothing“, aby ruka držící obal prošla.
+NOT_WASTE_PROMPTS: List[Tuple[str, str]] = [
+    ("hand", "a close-up photo of an empty human hand, fingers or arm holding nothing"),
+    ("hand", "a photo of a bare human hand or palm"),
+    ("person", "a photo of a human face, selfie or portrait of a person"),
+    ("person", "a photo of a person standing or sitting"),
+    ("animal", "a photo of a dog, cat or pet animal"),
+    ("empty_bg", "a photo of an empty wooden table, desk, floor or wall with nothing on it"),
+    ("empty_bg", "a photo of a plain empty wall, ceiling or solid color background"),
+    ("empty_bg", "a photo of an empty room or furniture"),
+    ("outdoor", "a photo of outdoor landscape, sky, clouds, trees, grass or street"),
+    ("outdoor", "a photo of a car, vehicle or building exterior"),
+    ("screen", "a screenshot or photo of a computer monitor, TV screen or phone screen"),
+    ("blurry", "a completely dark, blank, black, white or very blurry out-of-focus photo"),
+]
+
+NOT_WASTE_REASONS_CZ: Dict[str, str] = {
+    "hand": "ruka nebo část těla",
+    "person": "osoba nebo obličej",
+    "animal": "zvíře",
+    "empty_bg": "prázdný stůl, stěna nebo pozadí",
+    "outdoor": "venkovní prostředí nebo auto",
+    "screen": "obrazovka nebo screenshot",
+    "blurry": "tmavá, prázdná nebo rozmazaná fotka",
+    "learned": "",
+    "low_conf": "",
+}
+
+
+class NotWasteError(Exception):
+    """Vyhodí se, když AI filtr vyhodnotí, že na fotce není žádný odpad."""
+
+    def __init__(self, reason_key: str, confident: bool = True) -> None:
+        self.reason_key = reason_key
+        self.reason_cz = NOT_WASTE_REASONS_CZ.get(reason_key, "") if confident else ""
+        if self.reason_cz:
+            self.message = (
+                f"Na fotce to nevypadá jako odpad (spíš {self.reason_cz}). "
+                "Vyfoť prosím samotný obal zblízka, nebo pokud se pletu, nech fotku přesto rozpoznat."
+            )
+        else:
+            self.message = (
+                "Na fotce si nejsem jistý, jestli jde o odpad. "
+                "Zkus předmět vyfotit zblízka, nebo pokud se pletu, nech fotku přesto rozpoznat."
+            )
+        super().__init__(self.message)
 
 VALID_BACKENDS = ("vit", "yolo")
 DEFAULT_YOLO_MODEL = "yolo11n.pt"
@@ -117,7 +166,11 @@ class WasteModel:
         self._preprocess = None
         self._prompt_labels: List[str] = []
         self._text_feats = None
+        self._not_waste_keys: List[str] = []
+        self._not_waste_feats = None
         self._logit_scale = 1.0
+        self.not_waste_margin = float(os.getenv("VIT_NOT_WASTE_MARGIN", "0.008"))
+        self.min_waste_sim = float(os.getenv("VIT_MIN_WASTE_SIM", "0.045"))
         # Paměť schválených příkladů (Tip-Adapter few-shot doučování ViT)
         self._examples_lock = threading.Lock()
         self._vit_example_labels: List[str] = []
@@ -188,10 +241,15 @@ class WasteModel:
 
         self._prompt_labels = [lbl for lbl, _ in VIT_PROMPTS if lbl in LABELS]
         texts = [txt for lbl, txt in VIT_PROMPTS if lbl in LABELS]
+        self._not_waste_keys = [key for key, _ in NOT_WASTE_PROMPTS]
+        nw_texts = [txt for _, txt in NOT_WASTE_PROMPTS]
         with torch.inference_mode():
             tokens = tokenizer(texts)
             feats = self._clip_model.encode_text(tokens)
             self._text_feats = feats / feats.norm(dim=-1, keepdim=True)
+            nw_tokens = tokenizer(nw_texts)
+            nw_feats = self._clip_model.encode_text(nw_tokens)
+            self._not_waste_feats = nw_feats / nw_feats.norm(dim=-1, keepdim=True)
             self._logit_scale = float(self._clip_model.logit_scale.exp().item())
         self._vit_ready = True
 
@@ -211,15 +269,23 @@ class WasteModel:
             return COCO_TO_WASTE.get(raw)
         return raw if raw in LABELS else None
 
-    def predict(self, image_bytes: bytes, backend: Optional[str] = None) -> List[Detection]:
+    def predict(
+        self,
+        image_bytes: bytes,
+        backend: Optional[str] = None,
+        allow_non_waste: bool = False,
+    ) -> List[Detection]:
         """Vrátí detekce seřazené od nejjistější. Prázdný seznam = nic nepoznal."""
-        dets, _ = self.predict_with_name(image_bytes, backend=backend)
+        dets, _ = self.predict_with_name(
+            image_bytes, backend=backend, allow_non_waste=allow_non_waste
+        )
         return dets
 
     def predict_with_name(
         self,
         image_bytes: bytes,
         backend: Optional[str] = None,
+        allow_non_waste: bool = False,
     ) -> Tuple[List[Detection], str]:
         chosen = normalize_backend(backend, fallback=self.default_backend)
         self._ensure_backend(chosen)
@@ -228,7 +294,7 @@ class WasteModel:
         img = ImageOps.exif_transpose(img).convert("RGB")  # fotky z mobilu mají otočení v EXIF
 
         if chosen == "vit":
-            return self._predict_vit(img), self.model_name("vit")
+            return self._predict_vit(img, allow_non_waste=allow_non_waste), self.model_name("vit")
         return self._predict_yolo(img), self.model_name("yolo")
 
     def compute_vit_embedding(self, image_bytes: bytes) -> Tuple[bytes, int]:
@@ -252,7 +318,7 @@ class WasteModel:
         expected_dim: Optional[int] = None
 
         for _, label, blob, dim in examples:
-            if label not in LABELS or dim <= 0 or len(blob) != dim * 4:
+            if not is_trainable_label(label) or dim <= 0 or len(blob) != dim * 4:
                 continue
             if expected_dim is None:
                 expected_dim = dim
@@ -278,27 +344,47 @@ class WasteModel:
         with self._examples_lock:
             return len(self._vit_example_labels)
 
-    def _predict_vit(self, img: Image.Image) -> List[Detection]:
+    def _predict_vit(self, img: Image.Image, allow_non_waste: bool = False) -> List[Detection]:
         torch = self._torch
         with torch.inference_mode():
             img_in = self._preprocess(img).unsqueeze(0)
             img_feat = self._clip_model.encode_image(img_in)
             img_feat = img_feat / img_feat.norm(dim=-1, keepdim=True)
-            logits = ((img_feat @ self._text_feats.T) * self._logit_scale)[0].tolist()
+            raw_waste_sims = (img_feat @ self._text_feats.T)[0].tolist()
+            raw_nw_sims = (
+                (img_feat @ self._not_waste_feats.T)[0].tolist()
+                if self._not_waste_feats is not None
+                else []
+            )
 
         # Sloučení více promptů téhož labelu přes maximum.
         best_logit: Dict[str, float] = {}
-        for label, score in zip(self._prompt_labels, logits):
+        max_raw_waste_sim = -1.0
+        for label, sim in zip(self._prompt_labels, raw_waste_sims):
+            if sim > max_raw_waste_sim:
+                max_raw_waste_sim = sim
+            score = sim * self._logit_scale
             if label not in best_logit or score > best_logit[label]:
                 best_logit[label] = score
 
+        best_nw_logit = float("-inf")
+        best_nw_raw_sim = -1.0
+        best_nw_key = "low_conf"
+        for key, sim in zip(self._not_waste_keys, raw_nw_sims):
+            score = sim * self._logit_scale
+            if score > best_nw_logit:
+                best_nw_logit = score
+                best_nw_raw_sim = sim
+                best_nw_key = key
+
         # Few-shot doučení (Tip-Adapter): pokud je fotka výrazně podobná adminem schválenému
-        # příkladu (kosinová podobnost >= 0.62), přičteme afinitní boost k jeho labelu.
-        # Nepodobné fotky dostanou boost 0, takže nezkreslují zero-shot klasifikaci.
+        # příkladu (kosinová podobnost >= 0.62), přičteme afinitní boost k jeho labelu
+        # (nebo k 'not_waste' filtru, pokud admin fotku označil jako „Není odpad“).
         with self._examples_lock:
             ex_labels = list(self._vit_example_labels)
             ex_feats = self._vit_example_feats
 
+        has_waste_boost = False
         if ex_feats is not None and ex_labels:
             with torch.inference_mode():
                 sims = (img_feat.to(dtype=torch.float32) @ ex_feats.T)[0].tolist()
@@ -312,9 +398,28 @@ class WasteModel:
                 boost = alpha * math.exp(-beta * (1.0 - sim))
                 if lbl not in ex_boost or boost > ex_boost[lbl]:
                     ex_boost[lbl] = boost
+            nw_boost = ex_boost.pop(NOT_WASTE_LABEL, 0.0)
+            if nw_boost > 0.0:
+                best_nw_logit = (best_nw_logit if best_nw_logit > float("-inf") else 0.0) + nw_boost
+                best_nw_key = "learned"
             for lbl, boost in ex_boost.items():
                 if lbl in best_logit:
                     best_logit[lbl] += boost
+                    has_waste_boost = True
+
+        # Filtr „neodpad“ (pokud uživatel neklikl na „Pleteš se, je to odpad“ -> allow_non_waste):
+        # konkrétní důvod (např. ruka, obličej) uvádíme jen při opravdu silné shodě.
+        if not allow_non_waste:
+            best_waste_logit = max(best_logit.values()) if best_logit else float("-inf")
+            if best_nw_logit > best_waste_logit + self.not_waste_margin * self._logit_scale:
+                confident_reason = (
+                    best_nw_key != "learned"
+                    and best_nw_raw_sim >= 0.095
+                    and (best_nw_raw_sim - max_raw_waste_sim) >= 0.015
+                )
+                raise NotWasteError(best_nw_key, confident=confident_reason)
+            if not has_waste_boost and max_raw_waste_sim < self.min_waste_sim:
+                raise NotWasteError("low_conf", confident=False)
 
         labels = list(best_logit.keys())
         vals = torch.tensor([best_logit[k] for k in labels], dtype=torch.float32)

@@ -44,11 +44,14 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
     if (photo == null || !mounted) return;
-    final XFile selected = photo;
+    await _recognizePhoto(photo);
+  }
 
+  Future<void> _recognizePhoto(XFile selected, {bool force = false}) async {
     setState(() => _loading = true);
+    var retryForce = false;
     try {
-      final result = await widget.api.recognize(selected);
+      final result = await widget.api.recognize(selected, force: force);
       if (!mounted) return;
       setState(() => _offline = false);
       if (result.scanId != null) {
@@ -63,13 +66,41 @@ class _ScanScreenState extends State<ScanScreen> {
         ),
       ));
     } on ApiException catch (e) {
-      _snack(e.message);
+      if (e.canForce && !force && mounted) {
+        retryForce = await _askForceRecognize(e.message);
+      } else {
+        _snack(e.message);
+      }
     } catch (_) {
       setState(() => _offline = true);
       _snack('Server neodpovídá. Zkontroluj připojení nebo adresu serveru v Nastavení.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+    if (retryForce && mounted) {
+      await _recognizePhoto(selected, force: true);
+    }
+  }
+
+  Future<bool> _askForceRecognize(String message) async {
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tohle nevypadá jako odpad'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Pleteš se, je to odpad'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Vyfotit znovu'),
+          ),
+        ],
+      ),
+    );
+    return choice == true;
   }
 
   void _snack(String text) {

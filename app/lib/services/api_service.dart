@@ -214,13 +214,15 @@ class ApiService {
   }
 
   /// Pošle fotku na server a vrátí, co na ní AI poznala.
-  Future<RecognitionResult> recognize(XFile photo) async {
+  /// Při [force] = true přeskočí filtr „neodpad“ (když uživatel potvrdí, že se AI plete).
+  Future<RecognitionResult> recognize(XFile photo, {bool force = false}) async {
     final request = http.MultipartRequest(
       'POST',
       Uri.parse('$baseUrl/api/v1/recognize'),
     );
     request.headers.addAll(authHeaders);
     request.fields['model'] = selectedModel;
+    if (force) request.fields['force'] = 'true';
     final bytes = await photo.readAsBytes();
     request.files.add(http.MultipartFile.fromBytes(
       'image',
@@ -414,7 +416,11 @@ class ApiService {
         (expectedStatus == 201 && res.statusCode == 200);
     if (!ok || body is! Map<String, dynamic>) {
       final detail = body is Map ? body['detail'] : null;
-      throw ApiException(detail is String ? detail : 'Chyba serveru (${res.statusCode})');
+      final canForce = body is Map && body['can_force'] == true;
+      throw ApiException(
+        detail is String ? detail : 'Chyba serveru (${res.statusCode})',
+        canForce: canForce,
+      );
     }
     return body;
   }
@@ -429,7 +435,8 @@ class ApiService {
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+  final bool canForce;
+  ApiException(this.message, {this.canForce = false});
   @override
   String toString() => message;
 }

@@ -37,14 +37,22 @@ from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .model import VALID_BACKENDS, WasteModel
+from .model import VALID_BACKENDS, NotWasteError, WasteModel
 from .places import Places
 from .storage import SESSION_TTL_DAYS, ScanStorage
-from .waste_guide import CATEGORIES, LABELS, get_label
+from .waste_guide import (
+    CATEGORIES,
+    LABELS,
+    NOT_WASTE_LABEL,
+    NOT_WASTE_NAME,
+    get_label,
+    get_trainable_label_name,
+    is_trainable_label,
+)
 
 API_VERSION = "0.6.0"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -333,7 +341,7 @@ def _scan_out(rec: dict) -> ScanRecordOut:
     user_cat = _category(user_cat_key) if user_cat_key and user_cat_key in CATEGORIES else None
     nearest = Place(**rec["nearest_place"]) if rec.get("nearest_place") else None
     vit_lbl = rec.get("vit_label")
-    vit_lbl_info = get_label(vit_lbl) if vit_lbl else None
+    vit_lbl_name = get_trainable_label_name(vit_lbl) if vit_lbl else None
 
     return ScanRecordOut(
         id=rec["id"],
@@ -351,7 +359,7 @@ def _scan_out(rec: dict) -> ScanRecordOut:
         user_note=rec.get("user_note"),
         vit_approved=bool(rec.get("vit_approved")),
         vit_label=vit_lbl,
-        vit_label_name=vit_lbl_info[0] if vit_lbl_info else None,
+        vit_label_name=vit_lbl_name,
     )
 
 
@@ -520,6 +528,7 @@ async def recognize(
     response: Response,
     image: UploadFile = File(...),
     model_form: Optional[str] = Form(None, alias="model"),
+    force_form: Optional[str] = Form(None, alias="force"),
 ):
     data = await image.read(MAX_IMAGE_BYTES + 1)
     _validate_image(image, data)
@@ -532,10 +541,18 @@ async def recognize(
     else:
         chosen_backend = storage.get_model_backend(default=model.default_backend)
 
+    raw_force = (force_form or request.query_params.get("force") or "").strip().lower()
+    force_flag = raw_force in ("1", "true", "yes", "on")
+
     try:
         # Výpočet AI modelu mimo event loop, ať server mezitím odpovídá dál
         dets, used_model_name = await run_in_threadpool(
-            model.predict_with_name, data, chosen_backend
+            model.predict_with_name, data, chosen_backend, force_flag
+        )
+    except NotWasteError as exc:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": exc.message, "code": "not_waste", "can_force": True},
         )
     except Exception:
         raise HTTPException(status_code=400, detail="Fotku se nepodařilo zpracovat")
@@ -640,6 +657,16 @@ def labels():
                 color=c["color"],
             )
         )
+    out.append(
+        LabelOut(
+            key=NOT_WASTE_LABEL,
+            name=NOT_WASTE_NAME,
+            category_key=NOT_WASTE_LABEL,
+            category_name="Zamítnout fotku",
+            bin="Není odpad (neukládat)",
+            color="#C62828",
+        )
+    )
     return out
 
 
@@ -649,9 +676,9 @@ async def approve_vit_example(
     body: VitApproveIn,
     user: str = Depends(require_user),
 ):
-    """Schválí nafocený obal pro okamžité doučení ViT (spočítá a uloží embedding)."""
+    """Schválí nafocený obal pro okamžité doučení ViT (včetně speciálního 'not_waste')."""
     lbl = body.label.strip()
-    if lbl not in LABELS:
+    if not is_trainable_label(lbl):
         raise HTTPException(status_code=400, detail=f"Neznámý trénovací štítek: {lbl}")
     rec = storage.get_scan(scan_id)
     if rec is None:

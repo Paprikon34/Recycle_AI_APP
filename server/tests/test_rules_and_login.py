@@ -7,8 +7,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.model import NOT_WASTE_PROMPTS, NotWasteError  # noqa: E402
 from app.places import Places  # noqa: E402
 from app.storage import LOGIN_WINDOW_S, MAX_LOGIN_FAILURES, ScanStorage  # noqa: E402
+from app.waste_guide import (  # noqa: E402
+    NOT_WASTE_LABEL,
+    NOT_WASTE_NAME,
+    get_label,
+    get_trainable_label_name,
+    is_trainable_label,
+)
 
 
 class OstravaRulesTest(unittest.TestCase):
@@ -48,6 +56,24 @@ class LoginLimitTest(unittest.TestCase):
             self.storage.reserve_login_attempt("a")
         self.storage.clear_login_attempts("a")
         self.assertEqual(self.storage.reserve_login_attempt("a"), 0)
+
+
+class NotWasteFilterTest(unittest.TestCase):
+    def test_not_waste_is_trainable_but_not_waste_output(self):
+        self.assertTrue(is_trainable_label(NOT_WASTE_LABEL))
+        self.assertIsNone(get_label(NOT_WASTE_LABEL))
+        self.assertEqual(get_trainable_label_name(NOT_WASTE_LABEL), NOT_WASTE_NAME)
+        self.assertTrue(len(NOT_WASTE_PROMPTS) >= 8)
+
+    def test_not_waste_error_messages_in_czech(self):
+        err_hand = NotWasteError("hand", confident=True)
+        self.assertIn("ruka", err_hand.message)
+        self.assertIn("nevypadá jako odpad", err_hand.message)
+        err_unsure = NotWasteError("person", confident=False)
+        self.assertNotIn("obličej", err_unsure.message)
+        self.assertIn("nejsem jistý", err_unsure.message)
+        err_learned = NotWasteError("learned", confident=False)
+        self.assertIn("nejsem jistý", err_learned.message)
 
 
 if __name__ == "__main__":
